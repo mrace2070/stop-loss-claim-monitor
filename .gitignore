@@ -1,0 +1,57 @@
+# --- OS ---
+.DS_Store
+Thumbs.db
+
+# --- IDEs ---
+.idea/
+*.iml
+.vscode/
+*.swp
+
+# --- Java / Maven ---
+target/
+*.class
+*.jar
+*.war
+*.log
+hs_err_pid*
+.mvn/wrapper/maven-wrapper.jar
+
+# --- Gradle (if used) ---
+.gradle/
+build/
+
+# --- Spring Boot ---
+application-local.yml
+application-local.properties
+application-*.local.yml
+
+# --- Node / Vite / React ---
+node_modules/
+dist/
+dist-ssr/
+*.local
+.env
+.env.*
+!.env.example
+coverage/
+.vite/
+.pnpm-store/
+
+# --- Docker ---
+*.pid
+
+# --- Terraform ---
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!terraform.tfvars.example
+crash.log
+
+# --- Secrets / credentials ---
+*.pem
+*.key
+*.keystore
+*.jks
+.secrets/
