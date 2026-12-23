@@ -4,9 +4,7 @@
 # Services:
 #   postgres  - Postgres 16 with a named volume for persistence
 #   backend   - Spring Boot API on :8080 (waits for postgres health)
-#
-# The frontend service is added in a later commit once the frontend
-# scaffold lands.
+#   frontend  - React PWA served by nginx on :5173, proxying /api to backend
 
 services:
   postgres:
@@ -44,6 +42,16 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: stoploss-frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      - backend
     restart: unless-stopped
 
 volumes:

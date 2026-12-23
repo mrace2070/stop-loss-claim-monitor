@@ -1,0 +1,66 @@
+import { useState } from 'react';
+import type { FormEvent } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../auth/AuthContext';
+
+/**
+ * Scaffold Login page.
+ *
+ * TODO (next phase): replace the placeholder auth with a real
+ * POST /api/auth/login call once the backend endpoint lands.
+ */
+export default function Login() {
+  const { login } = useAuth();
+  const navigate = useNavigate();
+  const [email, setEmail] = useState('analyst@example.test');
+  const [password, setPassword] = useState('');
+  const [error] = useState<string | null>(null);
+
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const role = email.startsWith('broker') ? 'BROKER' : 'ANALYST';
+    login({ email, role, token: 'placeholder-token' });
+    navigate('/');
+  };
+
+  return (
+    <div className="min-h-full flex items-center justify-center bg-slate-50 p-4">
+      <form
+        onSubmit={onSubmit}
+        className="w-full max-w-sm bg-white p-8 rounded-lg shadow space-y-4"
+      >
+        <h1 className="text-xl font-semibold text-slate-800">Stop-Loss Claim Monitor</h1>
+        <p className="text-sm text-slate-500">
+          Sign in. Seed logins come from <code>PERSONAS.md</code>.
+        </p>
+        <label className="block text-sm">
+          <span className="text-slate-700">Email</span>
+          <input
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className="mt-1 w-full border rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-teal-600"
+            required
+          />
+        </label>
+        <label className="block text-sm">
+          <span className="text-slate-700">Password</span>
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className="mt-1 w-full border rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-teal-600"
+            required
+          />
+        </label>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        <button
+          type="submit"
+          className="w-full bg-teal-700 text-white rounded py-2 hover:bg-teal-800"
+        >
+          Sign in
+        </button>
+      </form>
+    </div>
+  );
+}

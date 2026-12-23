@@ -30,7 +30,7 @@ Services:
 |---|---|---|
 | `postgres` | 5432 | Postgres 16 with a named volume |
 | `backend` | 8080 | Spring Boot API; waits for postgres health |
-| `frontend` | 5173 | React PWA served by nginx, proxying `/api` → backend (added once the frontend scaffold lands) |
+| `frontend` | 5173 | React PWA served by nginx, proxying `/api` → backend |
 
 Health check once the backend is up: <http://localhost:8080/actuator/health>.
 
