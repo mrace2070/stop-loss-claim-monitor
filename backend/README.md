@@ -21,10 +21,11 @@ Health check: <http://localhost:8080/actuator/health>
 ## Tests
 
 ```bash
+docker compose up -d postgres
 mvn test
 ```
 
-Integration tests spin up Postgres via Testcontainers; Docker must be running.
+The smoke test currently runs against the Postgres from `docker compose`, not an ephemeral Testcontainers container; see the `shortcut:` note in `StopLossMonitorApplicationTests.java` and the matching row in `DECISIONS.md`.
 
 ## Build image
 

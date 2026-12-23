@@ -2,22 +2,20 @@ package com.stoploss.monitor;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
-import org.testcontainers.containers.PostgreSQLContainer;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
- * Smoke test: the Spring context starts against a real Postgres via Testcontainers.
- * Requires Docker to be running locally.
+ * Smoke test: the Spring context starts, Flyway migrates, and the
+ * SeedLoader runs against a real Postgres.
+ *
+ * shortcut: uses the Postgres from `docker compose up -d postgres`
+ * instead of Testcontainers, because on this Windows + Docker Desktop
+ * 4.54 setup the daemon pipe returns a stub response to raw HTTP
+ * clients like the Testcontainers Java client, with no obvious UI
+ * toggle to flip. Swap back to @Testcontainers + @ServiceConnection
+ * once that path is unblocked (CI, or another dev machine).
  */
 @SpringBootTest
-@Testcontainers
 class StopLossMonitorApplicationTests {
-
-    @Container
-    @ServiceConnection
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
 
     @Test
     void contextLoads() {
