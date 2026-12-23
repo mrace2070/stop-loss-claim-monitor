@@ -6,9 +6,10 @@ Java 21 + Spring Boot 3.3 service.
 
 - Java 21
 - Maven 3.9+ (or use the wrapper once added)
-- Docker (for Testcontainers-based tests and for `docker compose up`)
-- Postgres 16 running on `localhost:5432` with database `stoploss`, user `stoploss`, password `stoploss` —
-  or let `docker compose up postgres` from the repo root provide it.
+- Docker (for `docker compose up` and for the smoke test)
+- Postgres 16 running on `localhost:55432` with database `stoploss`, user `stoploss`, password `stoploss` —
+  easiest is `docker compose up -d postgres` from the repo root (the host port is 55432 to avoid colliding
+  with a native Postgres already listening on 5432 on some Windows dev boxes).
 
 ## Run locally
 
@@ -37,7 +38,7 @@ docker build -t stop-loss-monitor:local .
 
 | Name | Default | Purpose |
 |---|---|---|
-| `DATABASE_URL` | `jdbc:postgresql://localhost:5432/stoploss` | JDBC URL |
+| `DATABASE_URL` | `jdbc:postgresql://localhost:55432/stoploss` | JDBC URL |
 | `DATABASE_USERNAME` | `stoploss` | DB user |
 | `DATABASE_PASSWORD` | `stoploss` | DB password |
 | `SERVER_PORT` | `8080` | HTTP port |

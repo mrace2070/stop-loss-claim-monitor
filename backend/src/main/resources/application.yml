@@ -3,7 +3,10 @@ spring:
     name: stop-loss-monitor
 
   datasource:
-    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/stoploss}
+    # Default points at the compose service on the host at :55432; the
+    # compose file injects an in-network URL (postgres:5432) for the
+    # backend container itself.
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:55432/stoploss}
     username: ${DATABASE_USERNAME:stoploss}
     password: ${DATABASE_PASSWORD:stoploss}
 

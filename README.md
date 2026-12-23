@@ -28,7 +28,7 @@ Services:
 
 | Service | Port | What it is |
 |---|---|---|
-| `postgres` | 5432 | Postgres 16 with a named volume |
+| `postgres` | 55432 | Postgres 16 with a named volume (host port 55432 → container 5432; avoids colliding with a native Postgres on 5432) |
 | `backend` | 8080 | Spring Boot API; waits for postgres health |
 | `frontend` | 5173 | React PWA served by nginx, proxying `/api` → backend |
 

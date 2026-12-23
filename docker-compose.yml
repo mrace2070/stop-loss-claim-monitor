@@ -15,7 +15,9 @@ services:
       POSTGRES_USER: stoploss
       POSTGRES_PASSWORD: stoploss
     ports:
-      - "5432:5432"
+      # Host side is 55432, not 5432, to avoid colliding with a native
+      # Postgres already listening on 5432 (common on Windows dev boxes).
+      - "55432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
