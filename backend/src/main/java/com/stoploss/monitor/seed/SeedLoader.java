@@ -206,7 +206,7 @@ public class SeedLoader implements ApplicationRunner {
                 .setSkipHeaderRecord(true)
                 .setIgnoreEmptyLines(true)
                 .setTrim(true)
-                .get()
+                .build()
                 .parse(r);
     }
 
