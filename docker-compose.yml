@@ -1,0 +1,50 @@
+# Local orchestration for the stop-loss claims monitor.
+# One command: `docker compose up --build`
+#
+# Services:
+#   postgres  - Postgres 16 with a named volume for persistence
+#   backend   - Spring Boot API on :8080 (waits for postgres health)
+#
+# The frontend service is added in a later commit once the frontend
+# scaffold lands.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: stoploss-postgres
+    environment:
+      POSTGRES_DB: stoploss
+      POSTGRES_USER: stoploss
+      POSTGRES_PASSWORD: stoploss
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stoploss -d stoploss"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+    container_name: stoploss-backend
+    environment:
+      DATABASE_URL: jdbc:postgresql://postgres:5432/stoploss
+      DATABASE_USERNAME: stoploss
+      DATABASE_PASSWORD: stoploss
+      # Local-only secret. Replace with a real one in any shared environment.
+      JWT_SECRET: local-dev-secret-change-me-at-least-32-bytes-of-random-material
+      SEED_ON_STARTUP: "true"
+      SERVER_PORT: "8080"
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres-data:

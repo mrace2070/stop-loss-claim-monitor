@@ -18,13 +18,21 @@ Scaffolding in progress. See [`DECISIONS.md`](DECISIONS.md) and [`AI.md`](AI.md)
 - **Tests:** JUnit 5, Mockito, Testcontainers (PostgreSQL), Spring Boot Test / MockMvc
 - **Ops:** Docker + docker-compose, GitHub Actions CI, Terraform (AWS target) for IaC
 
-## Running (planned)
+## Running
 
 ```bash
-docker compose up
+docker compose up --build
 ```
 
-See [`README.md` run section](#running-planned) once the compose file lands.
+Services:
+
+| Service | Port | What it is |
+|---|---|---|
+| `postgres` | 5432 | Postgres 16 with a named volume |
+| `backend` | 8080 | Spring Boot API; waits for postgres health |
+| `frontend` | 5173 | React PWA served by nginx, proxying `/api` → backend (added once the frontend scaffold lands) |
+
+Health check once the backend is up: <http://localhost:8080/actuator/health>.
 
 ## Documents
 
