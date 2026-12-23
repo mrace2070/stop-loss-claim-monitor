@@ -1,0 +1,59 @@
+spring:
+  application:
+    name: stop-loss-monitor
+
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/stoploss}
+    username: ${DATABASE_USERNAME:stoploss}
+    password: ${DATABASE_PASSWORD:stoploss}
+
+  jpa:
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+        jdbc:
+          time_zone: UTC
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 50MB
+
+server:
+  port: ${SERVER_PORT:8080}
+  compression:
+    enabled: true
+  error:
+    include-message: always
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: when-authorized
+
+app:
+  security:
+    jwt:
+      # In production this must be injected from a secret manager.
+      secret: ${JWT_SECRET:change-me-in-production-at-least-32-bytes-of-random-material}
+      expiration-minutes: ${JWT_EXPIRATION_MINUTES:60}
+  seed:
+    load-on-startup: ${SEED_ON_STARTUP:true}
+
+logging:
+  level:
+    root: INFO
+    com.stoploss: DEBUG
+    org.hibernate.SQL: INFO
