@@ -1,35 +1,40 @@
+import { Link } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
+import NavHeader from './NavHeader';
 
 /**
- * Scaffold Dashboard. Real content (upload, alerts, member rank)
- * lands in the next phase once the backend endpoints exist.
+ * Dashboard landing. The real content (alerts, member rank) arrives with
+ * Phase 4. For now, point the user at the uploads page they need.
  */
 export default function Dashboard() {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
+  const isAnalyst = user?.role === 'ANALYST';
 
   return (
     <div className="min-h-full bg-slate-50">
-      <header className="bg-white border-b px-6 py-4 flex items-center justify-between">
-        <h1 className="text-lg font-semibold text-slate-800">Stop-Loss Claim Monitor</h1>
-        <div className="flex items-center gap-4 text-sm">
-          <span className="text-slate-600">
-            {user?.email}
-            <span className="text-slate-400 ml-1">({user?.role})</span>
-          </span>
-          <button
-            onClick={logout}
-            className="text-teal-700 hover:underline"
-            type="button"
-          >
-            Sign out
-          </button>
-        </div>
-      </header>
-      <main className="p-8 space-y-4">
+      <NavHeader />
+      <main className="p-8 max-w-3xl mx-auto space-y-4">
+        <h2 className="text-xl font-semibold text-slate-800">
+          Welcome, {user?.email}
+        </h2>
         <p className="text-slate-700">
-          Dashboard scaffold. Alerts, uploads and the group member view land here as the
-          backend endpoints go in.
+          Alerts, spend rankings and member drill-downs land here as the alert phase
+          goes in. For now:
         </p>
+        <ul className="list-disc list-inside text-slate-700 space-y-1">
+          {isAnalyst && (
+            <li>
+              <Link to="/upload" className="text-teal-700 hover:underline">
+                Upload a claims file
+              </Link>
+            </li>
+          )}
+          <li>
+            <Link to="/files" className="text-teal-700 hover:underline">
+              Browse uploaded files and their errors
+            </Link>
+          </li>
+        </ul>
       </main>
     </div>
   );
