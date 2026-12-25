@@ -2,25 +2,29 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
+import { loginRequest } from '../api/auth';
 
-/**
- * Scaffold Login page.
- *
- * TODO (next phase): replace the placeholder auth with a real
- * POST /api/auth/login call once the backend endpoint lands.
- */
 export default function Login() {
   const { login } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState('analyst@example.test');
-  const [password, setPassword] = useState('');
-  const [error] = useState<string | null>(null);
+  const [password, setPassword] = useState('password');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  const onSubmit = (e: FormEvent) => {
+  const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    const role = email.startsWith('broker') ? 'BROKER' : 'ANALYST';
-    login({ email, role, token: 'placeholder-token' });
-    navigate('/');
+    setError(null);
+    setBusy(true);
+    try {
+      const res = await loginRequest(email, password);
+      login({ email: res.email, role: res.role, token: res.token });
+      navigate('/');
+    } catch {
+      setError('Invalid email or password.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -31,7 +35,7 @@ export default function Login() {
       >
         <h1 className="text-xl font-semibold text-slate-800">Stop-Loss Claim Monitor</h1>
         <p className="text-sm text-slate-500">
-          Sign in. Seed logins come from <code>PERSONAS.md</code>.
+          Seed logins live in <code>PERSONAS.md</code>. Default password: <code>password</code>.
         </p>
         <label className="block text-sm">
           <span className="text-slate-700">Email</span>
@@ -41,6 +45,7 @@ export default function Login() {
             onChange={(e) => setEmail(e.target.value)}
             className="mt-1 w-full border rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-teal-600"
             required
+            autoFocus
           />
         </label>
         <label className="block text-sm">
@@ -56,9 +61,10 @@ export default function Login() {
         {error && <p className="text-sm text-red-600">{error}</p>}
         <button
           type="submit"
-          className="w-full bg-teal-700 text-white rounded py-2 hover:bg-teal-800"
+          disabled={busy}
+          className="w-full bg-teal-700 text-white rounded py-2 hover:bg-teal-800 disabled:opacity-60"
         >
-          Sign in
+          {busy ? 'Signing in…' : 'Sign in'}
         </button>
       </form>
     </div>
