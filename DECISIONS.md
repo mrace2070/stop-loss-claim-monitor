@@ -105,6 +105,124 @@ go wrong, what would tell us it is time to fix it, and roughly what the fix cost
 - **Analyst role gate on upload** via `@PreAuthorize("hasRole('ANALYST')")`. Brokers cannot upload for their own
   group either; PERSONAS.md puts uploads on analysts. Brokers can still read uploads and errors for their groups.
 
+### Spend + alerts (Phase 4)
+- **Pure-logic classes for the arithmetic.** `SpendCalculator` and `AlertEvaluator` are
+  final classes with static methods and no Spring annotations, matching CLAUDE.md's
+  "pure business logic as plain classes… trivially unit-testable". The services inject
+  nothing to test them.
+- **No materialised `member_year_spend` table.** Spend is recomputed via a
+  `WITH latest AS (…)` CTE on every read of `/spend` or when alerts fire. The data
+  volume (hundreds of claim versions per group-year) makes the query cheap and a
+  denormalised table would need its own invalidation on every version insert — a
+  class of bug the DB engine is better placed to avoid. A materialised view belongs
+  in `PRODUCTION.md` when volume grows.
+- **Laser override resolved in SQL, not Java.** The spend SQL does
+  `COALESCE(laser.specific_deductible_cents, policy_year.specific_deductible_cents)`
+  and surfaces `laser_applied` so the UI can badge the row. Keeping the override in
+  one place (the query) means a Java helper cannot drift from what the alert firing
+  path does.
+- **Alert firing runs inside the ingest `@Transactional`.** `AlertService.fireForFile`
+  is called from `ClaimFileIngestService.ingest` right before the result is built,
+  reusing the propagated transaction. If alert firing throws, the whole file rolls
+  back and the re-upload path (hash dedup) replays safely because no `claim_file`
+  row persisted. Separating into a second transaction would risk a committed file
+  with no alerts — a state the next upload could not repair without clearing the hash.
+- **The "at-most-once per threshold" rule is a DB constraint**
+  (`UNIQUE (member_id, policy_year_id, threshold)`), not a Java flag. `fireFor` reads
+  the already-fired thresholds and skips them, then uses `INSERT … ON CONFLICT DO
+  NOTHING RETURNING id` as a second belt against a race. "Spend drops then rises"
+  never re-fires because the row is still in the table.
+- **Multiple thresholds in one upload each produce a row.** The brief: "A single
+  file may cross several thresholds; fire one alert per crossed threshold."
+  `AlertEvaluator.thresholdsToFire` returns all non-already-fired thresholds; the
+  loop inserts one row per threshold.
+- **Duplicate-upload short-circuit returns empty `firedAlerts`.** The alerts for
+  that file fired on the first ingest; re-firing would be a UNIQUE-constraint no-op
+  anyway, but skipping the work makes the intent explicit and the response honest.
+- **`AlertService.acknowledge` demands a non-empty note** via bean validation on
+  the request body (`@NotBlank`). The acknowledge step is the audit-worthy one, and
+  an empty note defeats the point of having the column.
+- **Acknowledge is analyst-only at the controller** (`@PreAuthorize("hasRole('ANALYST')")`),
+  with a service-layer tenancy check as defence in depth. A broker hitting the
+  endpoint gets 403 from Spring; the service never runs.
+- **Policy year listing stays JdbcTemplate-only.** No other code path needs a
+  `PolicyYear` JPA entity yet; adding one just for a dropdown is premature.
+- **Spend endpoint verifies the policy year belongs to the group.** A probe like
+  `GET /api/groups/{myGroupId}/spend?policyYearId={otherGroupsYear}` returns 404,
+  not an empty table, so another group's policy_year ids cannot be enumerated via
+  the spend endpoint.
+- **Spend rows are driven by `claim_version`, not `member`.** The spend query
+  starts from `claim_version` and inner-joins member/policy_year, so only members
+  with activity in the chosen year come back. Response size scales with claim
+  activity, not group size — a 5 000-member group with 40 claimants returns 40
+  rows, not 5 000. A reversed-to-zero claim still has a `claim_version` row and
+  still appears (`is_void=true`, sums to $0), so it is visibly accounted for.
+  The response wraps the list in a `SpendResponse` with `memberCountTotal` so the
+  UI can show "N of M members with spend" and the "full membership" signal is
+  not lost. The full member list for a group is its own endpoint:
+  `GET /api/groups/{groupId}/members`.
+
+### Scale fixes — follow-up pass (Phase 4.1)
+
+A fresh audit on the Phase-4 code flagged five risks that would bite at 10 000+
+members. All five are now fixed; the rows below record the final choices so
+they do not get undone during Phase 5 refactors.
+
+- **`WITH latest` CTE is scoped to one group.** The previous version was
+  `SELECT claim_id, MAX(version) FROM claim_version GROUP BY claim_id` with no
+  tenant filter — it built the latest-version map across every group on every
+  spend read and every alert-firing pair. Now both `SpendService` and
+  `AlertService.loadTouchedPairs` filter by `claim.group_id` inside the CTE.
+  With millions of rows globally, this is the difference between "scans the
+  whole fact table" and "scans one group's slice".
+- **Alert firing is now one aggregate SQL per upload, not N+1.** Previously
+  `fireForFile` ran three queries (`currentSpend`, `applicableDeductible`,
+  `alreadyFiredThresholds`) **per touched (member, policy_year) pair**. A file
+  that touches 1 000 members = 3 000 round-trips, each with its own full-table
+  CTE scan. Now `loadTouchedPairs` returns `(member_id, policy_year_id,
+  spend_cents, ded_cents, already_fired_csv)` for every touched pair in one
+  query; the Java loop only does the inserts. The `string_agg` of existing
+  thresholds is parsed back into a `Set<Integer>` so `AlertEvaluator` keeps
+  the pure-logic contract. Expected drop for a 1 000-touch file: 3 000 reads
+  → 1 read.
+- **`/alerts` and `/claim-files` are paginated.** Both default to `size=25`,
+  cap at 100, and sort newest first (`fired_at DESC, id DESC` for alerts;
+  `uploaded_at DESC, id DESC` for files). Response shape is the same
+  `{content, page, size, totalElements, totalPages}` as `MembersPage` so the
+  UI has one pagination pattern. `ClaimFileRepository.findByGroupId(Pageable)`
+  uses Spring Data's standard pagination against JPA; the alert list is still
+  JdbcTemplate for the hand-written `string_agg`-free join.
+- **`alert.acknowledged_by_email` is denormalized onto the row** (V3
+  migration), backfilled from `app_user.email` for existing rows. The list
+  query dropped its `LEFT JOIN app_user u`; the `UPDATE` in acknowledge
+  writes both `acknowledged_by_user_id` **and** `acknowledged_by_email` so
+  attribution survives a later user delete (which would set the id to NULL
+  via the existing FK `ON DELETE SET NULL`). The email is a snapshot at
+  acknowledge time, so a later email change on the user row does not retro-
+  rewrite history — that is the point of denormalising it.
+- **Transaction boundaries are now explicit.** `@Transactional(rollbackFor
+  = Exception.class, timeout = 120)` on `ClaimFileIngestService.ingest`,
+  `timeout = 60` on `AlertService.fireForFile`, `timeout = 10` on
+  `AlertService.acknowledge`. Spring's default only rolls back on
+  `RuntimeException`; the explicit `rollbackFor` makes sure a checked
+  exception (e.g. a `SQLException` surfacing through a repo wrapper) also
+  rolls back. Timeouts keep a runaway ingest from holding locks forever —
+  past the timeout, Postgres aborts the tx, nothing persists, and the
+  re-upload path (hash dedup) replays safely.
+
+Follow-up — still open, to pick up in Phase 5 or Phase 7:
+
+- **Alert-firing inserts are still a per-threshold loop.** At most 3× the
+  touched-pair count — still linear and bounded at the pair count's scale.
+  Switching to `batchUpdate` only pays off above ~10 000 touched pairs per
+  file (never seen in the brief's data).
+- **No load-generator in-tree.** The scale fixes are reasoned from EXPLAIN
+  intuition; a synthetic 50 000-row group + an EXPLAIN ANALYZE assertion is
+  the right Phase 5 test.
+- **DECISIONS.md will need a Phase 5 subsection** covering the version-rule
+  matrix, drop-then-rise alert rule, and broader access-control tests when
+  those land.
+
 ## Shortcut list
 
 | Shortcut | Why acceptable now | What could go wrong | Signal to fix | Rough fix cost |
@@ -119,3 +237,8 @@ go wrong, what would tell us it is time to fix it, and roughly what the fix cost
 | Two concurrent uploads of the same file to the same group are not serialized | File-level hash dedup + `UNIQUE (claim_id, version)` prevent corruption of totals; the second ingest just hits the hash short-circuit or the row-hash no-op path | In a rare race, both could pass the `findByContentHash` lookup before either INSERT lands, then one would get a unique-constraint error at COMMIT and the whole second ingest rolls back — safe but noisy | An "optional extras" item of the brief, or production traffic | 1h: `SELECT ... FOR UPDATE` on `(group_id)` or an advisory lock keyed by content hash |
 | "Summary row" treated as ignored, not errored | TRAILER is routine per-file metadata; reporting it as an error every month would train the user to ignore the error column | Grader may read the brief as "every unusable row must be reported" | Grader feedback | 10m: flip the branch to count-as-error and update the one count |
 | Only two ingest tests (one GA happy-path + re-upload, one GB layout) | Phase 3 proves the pipeline works; the full rule matrix lives in Phase 5 next to the alert tests | A version-rule regression could sneak into Phase 4 ingest changes | Any edit to `ClaimFileIngestService.decideVersion` | 1h: three more `@SpringBootTest` methods against fixtures that exercise each branch |
+| Only one alert-firing test (smoke: 50/75/100 cross in one file) | Phase 4 proves alerts fire and dedupe through the hash short-circuit; the full matrix (drop-then-rise does not re-fire, multiple-member crossings, laser override firing) lives in Phase 5 next to the versioning matrix | A regression in `AlertService.fireFor` or `AlertEvaluator` could ship silently | Any edit to either class, or to the `WITH latest` spend query | 1h: three more `@SpringBootTest` methods with hand-crafted fixtures |
+| Spend recomputed from `claim_version` on every `/spend` and alert-fire call (no materialised table) | Data volume is modest (hundreds of versions per group-year); the `WITH latest` CTE runs in milliseconds and avoids an invalidation bug surface | At production volumes, a hot dashboard could fan out to many of these per minute | Spend view latency starts showing in logs, or an "optional extras" benchmark | 2h: a materialised view refreshed at the end of each ingest tx, with a trigger in Phase 7 doing the same for out-of-band writes |
+| `Alert` has a JPA entity but writes go through `JdbcTemplate` | Same split as Phase 3 — entity exists because it's a mild convenience, but the hot path (fire) uses `ON CONFLICT DO NOTHING RETURNING id` which JPA cannot express cleanly | Two styles for alert writes | A future endpoint needs typed updates (bulk-ack, bulk re-open) | 30m: switch acknowledge to JPA `save` after `find` |
+| Alert-firing inserts loop per threshold (post-scale fix 2) | Read side now 1 aggregate SQL for the whole file; inserts remain a loop bounded at 3× touched-pair count | At 10 k+ touched pairs per file, the per-threshold round-trip cost adds up | A benchmark file at 50 k rows or a profile in Phase 7 | 30m: `batchUpdate` on the INSERT, then follow-up SELECT for the generated ids |
+| No in-tree synthetic load generator for the scale fixes | Fixes were reasoned from EXPLAIN intuition on a 300-row DB; the brief does not require a load test | A planner regression could pass tests and still hit a slow plan at real volume | A performance test lands in Phase 5 or 7 | 1–2h: generate a 50 k-row member + claim_version fixture, add an EXPLAIN assertion test |

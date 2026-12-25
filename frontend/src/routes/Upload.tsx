@@ -16,6 +16,8 @@ export default function Upload() {
     onSuccess: (data) => {
       setResult(data);
       qc.invalidateQueries({ queryKey: ['claim-files'] });
+      qc.invalidateQueries({ queryKey: ['alerts'] });
+      qc.invalidateQueries({ queryKey: ['spend'] });
     },
   });
 
@@ -119,7 +121,33 @@ function ResultPanel({ result }: { result: IngestResult }) {
           </ul>
         </div>
       )}
+      <FiredAlerts result={result} />
     </section>
+  );
+}
+
+function FiredAlerts({ result }: { result: IngestResult }) {
+  if (result.duplicateOfPriorUpload) return null;
+  if (result.firedAlerts.length === 0) {
+    return <p className="text-sm text-slate-500 border-t pt-3">No new alerts fired.</p>;
+  }
+  return (
+    <div className="border-t pt-3">
+      <h4 className="text-sm font-semibold text-slate-700 mb-2">
+        {result.firedAlerts.length} alert{result.firedAlerts.length === 1 ? '' : 's'} fired
+      </h4>
+      <ul className="text-sm space-y-1">
+        {result.firedAlerts.map((a) => (
+          <li key={a.alertId} className="flex gap-3">
+            <span className="text-red-700 font-semibold">{a.threshold}%</span>
+            <span className="font-mono">{a.memberExternalId}</span>
+            <span className="text-slate-600">
+              ${(a.spendCents / 100).toLocaleString()} of ${(a.deductibleCents / 100).toLocaleString()}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

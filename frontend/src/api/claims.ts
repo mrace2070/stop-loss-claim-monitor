@@ -6,6 +6,16 @@ export interface GroupView {
   name: string;
 }
 
+export interface FiredAlert {
+  alertId: number;
+  memberId: number;
+  memberExternalId: string;
+  policyYearId: number;
+  threshold: number;
+  spendCents: number;
+  deductibleCents: number;
+}
+
 export interface IngestResult {
   fileId: number;
   filename: string;
@@ -17,6 +27,7 @@ export interface IngestResult {
   rowCountError: number;
   duplicateOfPriorUpload: boolean;
   errors: Array<{ rowNumber: number; reason: string; rawContent: string }>;
+  firedAlerts: FiredAlert[];
 }
 
 export interface ClaimFileView {
@@ -29,6 +40,14 @@ export interface ClaimFileView {
   rowCountLoaded: number;
   rowCountIgnored: number;
   rowCountError: number;
+}
+
+export interface ClaimFilesPage {
+  content: ClaimFileView[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
 }
 
 export interface RowError {
@@ -51,8 +70,14 @@ export async function uploadClaimFile(groupId: number, file: File): Promise<Inge
   return data;
 }
 
-export async function listClaimFiles(groupId: number): Promise<ClaimFileView[]> {
-  const { data } = await api.get<ClaimFileView[]>(`/groups/${groupId}/claim-files`);
+export async function listClaimFiles(
+  groupId: number,
+  page = 0,
+  size = 25,
+): Promise<ClaimFilesPage> {
+  const { data } = await api.get<ClaimFilesPage>(`/groups/${groupId}/claim-files`, {
+    params: { page, size },
+  });
   return data;
 }
 

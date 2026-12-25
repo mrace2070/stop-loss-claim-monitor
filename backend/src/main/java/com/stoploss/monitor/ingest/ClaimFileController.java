@@ -3,6 +3,9 @@ package com.stoploss.monitor.ingest;
 import java.io.IOException;
 import java.util.List;
 
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -18,6 +21,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.stoploss.monitor.claim.ClaimFile;
 import com.stoploss.monitor.claim.ClaimFileRepository;
+import com.stoploss.monitor.claim.ClaimFilesPage;
 import com.stoploss.monitor.claim.ClaimRowError;
 import com.stoploss.monitor.claim.ClaimRowErrorRepository;
 import com.stoploss.monitor.security.AppUserPrincipal;
@@ -29,6 +33,8 @@ import lombok.RequiredArgsConstructor;
 @RequestMapping("/api")
 @RequiredArgsConstructor
 public class ClaimFileController {
+
+    private static final int MAX_PAGE_SIZE = 100;
 
     private final ClaimFileIngestService ingestService;
     private final ClaimFileRepository claimFileRepo;
@@ -57,13 +63,22 @@ public class ClaimFileController {
     }
 
     @GetMapping("/groups/{groupId}/claim-files")
-    public List<ClaimFileView> listByGroup(
+    public ClaimFilesPage listByGroup(
             @PathVariable Long groupId,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "25") int size,
             @AuthenticationPrincipal AppUserPrincipal principal) {
         groupAccess.assertCanRead(principal, groupId);
-        return claimFileRepo.findByGroupIdOrderByUploadedAtDesc(groupId).stream()
-                .map(ClaimFileView::of)
-                .toList();
+        int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
+        int safePage = Math.max(page, 0);
+        Page<ClaimFile> p = claimFileRepo.findByGroupId(groupId,
+                PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "uploadedAt", "id")));
+        return new ClaimFilesPage(
+                p.getContent().stream().map(ClaimFileView::of).toList(),
+                p.getNumber(),
+                p.getSize(),
+                p.getTotalElements(),
+                p.getTotalPages());
     }
 
     @GetMapping("/claim-files/{id}/errors")

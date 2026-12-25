@@ -1,19 +1,25 @@
 import { Fragment, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { listClaimFiles, listGroups, listRowErrors } from '../api/claims';
 import NavHeader from './NavHeader';
+
+const PAGE_SIZE = 25;
 
 export default function Files() {
   const groupsQuery = useQuery({ queryKey: ['groups'], queryFn: listGroups });
   const [groupId, setGroupId] = useState<number | ''>('');
+  const [page, setPage] = useState(0);
 
   const filesQuery = useQuery({
-    queryKey: ['claim-files', groupId],
-    queryFn: () => listClaimFiles(groupId as number),
+    queryKey: ['claim-files', groupId, page],
+    queryFn: () => listClaimFiles(groupId as number, page, PAGE_SIZE),
     enabled: typeof groupId === 'number',
+    placeholderData: keepPreviousData,
   });
 
   const [openFileId, setOpenFileId] = useState<number | null>(null);
+  const total = filesQuery.data?.totalElements ?? 0;
+  const totalPages = filesQuery.data?.totalPages ?? 0;
 
   return (
     <div className="min-h-full bg-slate-50">
@@ -28,6 +34,7 @@ export default function Files() {
             onChange={(e) => {
               setGroupId(e.target.value ? Number(e.target.value) : '');
               setOpenFileId(null);
+              setPage(0);
             }}
             className="border rounded px-3 py-2 text-sm"
             disabled={groupsQuery.isLoading}
@@ -41,12 +48,18 @@ export default function Files() {
           </select>
         </div>
 
-        {filesQuery.isFetching && <p className="text-sm text-slate-500">Loading…</p>}
-        {filesQuery.data && filesQuery.data.length === 0 && (
+        {filesQuery.isFetching && !filesQuery.data && (
+          <p className="text-sm text-slate-500">Loading…</p>
+        )}
+        {filesQuery.data && total === 0 && (
           <p className="text-sm text-slate-500">No files uploaded for this group yet.</p>
         )}
 
-        {filesQuery.data && filesQuery.data.length > 0 && (
+        {filesQuery.data && total > 0 && (
+          <>
+          <p className="text-sm text-slate-600">
+            <span className="font-semibold text-slate-800">{total}</span> upload{total === 1 ? '' : 's'}.
+          </p>
           <table className="w-full text-sm bg-white border rounded">
             <thead className="bg-slate-50 text-left text-slate-600 uppercase text-xs">
               <tr>
@@ -59,7 +72,7 @@ export default function Files() {
               </tr>
             </thead>
             <tbody>
-              {filesQuery.data.map((f) => (
+              {filesQuery.data.content.map((f) => (
                 <Fragment key={f.id}>
                   <tr
                     onClick={() => setOpenFileId(openFileId === f.id ? null : f.id)}
@@ -87,6 +100,30 @@ export default function Files() {
               ))}
             </tbody>
           </table>
+          <div className="flex items-center justify-between text-sm text-slate-600">
+            <span>
+              Page {page + 1} of {totalPages} · showing{' '}
+              {Math.min(page * PAGE_SIZE + 1, total)}–
+              {Math.min((page + 1) * PAGE_SIZE, total)} of {total}
+            </span>
+            <div className="flex gap-2">
+              <button
+                disabled={page === 0 || filesQuery.isFetching}
+                onClick={() => setPage((p) => Math.max(0, p - 1))}
+                className="px-3 py-1 border rounded disabled:opacity-40"
+              >
+                ← Prev
+              </button>
+              <button
+                disabled={page + 1 >= totalPages || filesQuery.isFetching}
+                onClick={() => setPage((p) => p + 1)}
+                className="px-3 py-1 border rounded disabled:opacity-40"
+              >
+                Next →
+              </button>
+            </div>
+          </div>
+          </>
         )}
       </main>
     </div>
