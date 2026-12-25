@@ -36,16 +36,36 @@ go wrong, what would tell us it is time to fix it, and roughly what the fix cost
 - **Default seed password is literally `"password"`** for the three seed users (one analyst, two brokers). Fine for
   local development and automated grading; the production approach is covered in `PRODUCTION.md`.
 
-### Security
-- Current `SecurityConfig` permits every request. The real policy — JWT bearer auth, `@PreAuthorize` role checks,
-  and broker-group tenancy at the service layer — lands with the auth phase.
-- `BCryptPasswordEncoder` is wired now so seed users already have real hashes.
+### Security — authentication (Phase 2)
+- **JWT HS256 via jjwt 0.12.6.** Symmetric signing matches a single-service deployment; asymmetric (RS256) would
+  only pay off once a second service needs to verify tokens without the signing key. API uses the new jjwt 0.12
+  surface (`Jwts.parser().verifyWith(key).build().parseSignedClaims(token)`); the old builder pattern is
+  deprecated.
+- **401 vs 403 split.** `HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)` is wired into `exceptionHandling` so an
+  unauthenticated or bad-JWT call returns **401**. 403 stays for authenticated-but-forbidden (role mismatch,
+  broker trying to read another group). Spring's default is 403 for both, which blurs client retry logic
+  (refresh the token vs give up).
+- **BCrypt (default strength 10)** for seed user passwords. Argon2 is stronger; BCrypt is standard enough and
+  already in Spring Security's recommended set. Not a bottleneck at 3 seed users.
+- **Stateless session + CSRF disabled.** Correct for a bearer-token API. Server state lives only in the token
+  and the database; browsers get no cookie-driven session. CSRF only matters when the browser auto-attaches
+  credentials, which it does not for an `Authorization` header.
+- **Filter order:** `JwtAuthenticationFilter` is added **before** `UsernamePasswordAuthenticationFilter`, so
+  the bearer token is resolved before Spring's form-login filter would otherwise reject the request. The filter
+  itself swallows `JwtException` / `IllegalArgumentException` and lets the entry point produce the 401 — a
+  filter throwing a 500 for a malformed token is a classic Spring Security footgun.
+- **`GroupAccess.assertCanRead(principal, groupId)` lives at the service layer**, not the controller. Tenancy
+  is enforced in one place, close to the data, so every future ingest / spend / alert endpoint picks it up for
+  free. Analyst short-circuits to allow; broker must have the group id in their `groupIds()` set loaded at
+  authentication time.
+- **Seed password stays `"password"` for all three seed users.** Acceptable because every seed account is
+  local-dev / grader-only. Production-grade handling (per-user secrets, SSO, rotation) belongs in
+  `PRODUCTION.md`.
 
 ## Shortcut list
 
 | Shortcut | Why acceptable now | What could go wrong | Signal to fix | Rough fix cost |
 |---|---|---|---|---|
-| `SecurityFilterChain` permits every request | Scaffold phase; endpoints do not exist yet | Anyone with the URL can call any future endpoint | First real endpoint is wired | 1–2h (JWT filter + role config) |
 | Reference seed only runs on **empty** DB | Avoids accidental overwrite in local dev | If schema drifts between phases, seed stays stale; new reference rows won't appear | After a migration adds columns, rerunning seed is a no-op | 1h (per-table upsert that handles new columns) |
 | Seed password is `"password"` | Convenience for grader + local dev | Shared across all seed users | Any shared or hosted environment | 15m (env-sourced per-user passwords) |
 | PWA icons are SVG only | Modern browsers accept SVG manifest icons | Some installers (older Safari, some Android launchers) want PNG | Any install surface that refuses to install | 30m (generate PNG set with `@vite-pwa/assets-generator`) |
