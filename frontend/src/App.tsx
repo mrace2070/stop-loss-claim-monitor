@@ -3,6 +3,9 @@ import Login from './routes/Login';
 import Dashboard from './routes/Dashboard';
 import Upload from './routes/Upload';
 import Files from './routes/Files';
+import Spend from './routes/Spend';
+import Alerts from './routes/Alerts';
+import Members from './routes/Members';
 import { useAuth } from './auth/AuthContext';
 import type { JSX } from 'react';
 
@@ -45,6 +48,30 @@ export default function App() {
           <AnalystOnly>
             <Upload />
           </AnalystOnly>
+        }
+      />
+      <Route
+        path="/spend"
+        element={
+          <Protected>
+            <Spend />
+          </Protected>
+        }
+      />
+      <Route
+        path="/alerts"
+        element={
+          <Protected>
+            <Alerts />
+          </Protected>
+        }
+      />
+      <Route
+        path="/members"
+        element={
+          <Protected>
+            <Members />
+          </Protected>
         }
       />
       <Route path="*" element={<Navigate to="/" replace />} />

@@ -20,6 +20,9 @@ export default function NavHeader() {
         <nav className="flex items-center gap-1">
           <NavLink to="/" end className={navLink}>Dashboard</NavLink>
           <NavLink to="/files" className={navLink}>Files</NavLink>
+          <NavLink to="/members" className={navLink}>Members</NavLink>
+          <NavLink to="/spend" className={navLink}>Spend</NavLink>
+          <NavLink to="/alerts" className={navLink}>Alerts</NavLink>
           {isAnalyst && <NavLink to="/upload" className={navLink}>Upload</NavLink>}
         </nav>
       </div>

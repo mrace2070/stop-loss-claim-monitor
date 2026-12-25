@@ -17,6 +17,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.stoploss.monitor.alert.AlertService;
+import com.stoploss.monitor.alert.FiredAlertView;
 import com.stoploss.monitor.claim.ClaimFile;
 import com.stoploss.monitor.claim.ClaimFileRepository;
 import com.stoploss.monitor.group.EmployerGroup;
@@ -49,6 +51,7 @@ public class ClaimFileIngestService {
     private final JdbcTemplate jdbc;
     private final EmployerGroupRepository groupRepo;
     private final ClaimFileRepository claimFileRepo;
+    private final AlertService alertService;
     private final List<ClaimRowParser> parsers;
     private final int maxErrorsInResponse;
 
@@ -56,15 +59,26 @@ public class ClaimFileIngestService {
             JdbcTemplate jdbc,
             EmployerGroupRepository groupRepo,
             ClaimFileRepository claimFileRepo,
+            AlertService alertService,
             @Value("${app.ingest.max-errors-in-response:100}") int maxErrorsInResponse) {
         this.jdbc = jdbc;
         this.groupRepo = groupRepo;
         this.claimFileRepo = claimFileRepo;
+        this.alertService = alertService;
         this.parsers = List.of(new TpaOneParser(), new TpaTwoParser());
         this.maxErrorsInResponse = maxErrorsInResponse;
     }
 
-    @Transactional
+    /**
+     * One transaction holds the whole file: validation, versioning, row errors
+     * and alert firing. {@code rollbackFor = Exception.class} overrides Spring's
+     * default of rolling back only on {@code RuntimeException}, so a checked
+     * exception (e.g. IO on reading the file) also rolls back cleanly. The
+     * {@code timeout} caps a runaway ingest — if a single file is still
+     * holding locks past the timeout, the tx is aborted, nothing persists,
+     * and the re-upload path (hash dedup) replays safely.
+     */
+    @Transactional(rollbackFor = Exception.class, timeout = 120)
     public IngestResult ingest(long groupId, String filename, byte[] fileBytes, Long uploadedByUserId) {
         EmployerGroup group = groupRepo.findById(groupId)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown group id " + groupId));
@@ -160,14 +174,16 @@ public class ClaimFileIngestService {
                         + " row_count_ignored = ?, row_count_error = ? WHERE id = ?",
                 rows.size(), loaded, ignored, errored, fileId);
 
-        log.info("Ingested {} as file id={}: total={}, loaded={}, ignored={}, errored={}",
-                filename, fileId, rows.size(), loaded, ignored, errored);
+        List<FiredAlertView> fired = alertService.fireForFile(fileId);
+
+        log.info("Ingested {} as file id={}: total={}, loaded={}, ignored={}, errored={}, firedAlerts={}",
+                filename, fileId, rows.size(), loaded, ignored, errored, fired.size());
 
         ClaimFile cf = claimFileRepo.findById(fileId)
                 .orElseThrow(() -> new IllegalStateException("claim_file row disappeared after insert"));
         return new IngestResult(cf.getId(), cf.getFilename(), cf.getContentHash(), cf.getUploadedAt(),
                 cf.getRowCountTotal(), cf.getRowCountLoaded(), cf.getRowCountIgnored(), cf.getRowCountError(),
-                false, responseErrors);
+                false, responseErrors, fired);
     }
 
     // ----- version decision -------------------------------------------------
@@ -324,9 +340,11 @@ public class ClaimFileIngestService {
     }
 
     private IngestResult toResult(ClaimFile cf, boolean duplicate) {
+        // Duplicate short-circuit: alerts for this file fired on first ingest,
+        // and the UNIQUE constraint would make a re-fire a no-op anyway.
         return new IngestResult(cf.getId(), cf.getFilename(), cf.getContentHash(), cf.getUploadedAt(),
                 cf.getRowCountTotal(), cf.getRowCountLoaded(), cf.getRowCountIgnored(), cf.getRowCountError(),
-                duplicate, List.of());
+                duplicate, List.of(), List.of());
     }
 
     private record PolicyYearRow(long id, LocalDate startDate, LocalDate endDate) {}
