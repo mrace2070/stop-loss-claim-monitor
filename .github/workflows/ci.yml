@@ -95,3 +95,15 @@ jobs:
 
       - name: Validate
         run: terraform -chdir=infra validate
+
+  images:
+    name: docker images (compose build)
+    runs-on: ubuntu-latest
+
+    # `docker compose up` is how the brief runs the app, so a broken Dockerfile
+    # or nginx template must fail CI, not the reviewer's first run.
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build backend and frontend images
+        run: docker compose build

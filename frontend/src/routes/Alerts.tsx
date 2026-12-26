@@ -16,15 +16,16 @@ export default function Alerts() {
   const { user } = useAuth();
   const isAnalyst = user?.role === 'ANALYST';
   const groupsQuery = useQuery({ queryKey: ['groups'], queryFn: listGroups });
-  const [groupId, setGroupId] = useState<number | ''>('');
+  // Analysts watch every group, so their queue opens on all of them.
+  const [groupId, setGroupId] = useState<number | 'all' | ''>(isAnalyst ? 'all' : '');
   const [status, setStatus] = useState<AlertStatus | ''>('OPEN');
   const [page, setPage] = useState(0);
   const [acking, setAcking] = useState<AlertView | null>(null);
 
   const alertsQuery = useQuery({
     queryKey: ['alerts', groupId, status, page],
-    queryFn: () => listAlerts(groupId as number, status || undefined, page, PAGE_SIZE),
-    enabled: typeof groupId === 'number',
+    queryFn: () => listAlerts(groupId as number | 'all', status || undefined, page, PAGE_SIZE),
+    enabled: groupId !== '',
     placeholderData: keepPreviousData,
   });
 
@@ -43,13 +44,18 @@ export default function Alerts() {
             <select
               value={groupId}
               onChange={(e) => {
-                setGroupId(e.target.value ? Number(e.target.value) : '');
+                const v = e.target.value;
+                setGroupId(v === 'all' ? 'all' : v ? Number(v) : '');
                 setPage(0);
               }}
               className="border rounded px-3 py-2 text-sm"
               disabled={groupsQuery.isLoading}
             >
-              <option value="">Select a group…</option>
+              {isAnalyst ? (
+                <option value="all">All groups</option>
+              ) : (
+                <option value="">Select a group…</option>
+              )}
               {groupsQuery.data?.map((g) => (
                 <option key={g.id} value={g.id}>
                   {g.externalId} — {g.name}
@@ -106,6 +112,11 @@ export default function Alerts() {
                     {new Date(a.firedAt).toLocaleString()}
                   </td>
                   <td className="px-3 py-2">
+                    {groupId === 'all' && (
+                      <span className="text-slate-500">
+                        {groupsQuery.data?.find((g) => g.id === a.groupId)?.externalId ?? a.groupId} ·{' '}
+                      </span>
+                    )}
                     <span className="font-mono">{a.memberExternalId}</span>
                     {a.memberName && <span className="text-slate-500"> — {a.memberName}</span>}
                   </td>

@@ -58,7 +58,8 @@ public class TpaTwoParser implements ClaimRowParser {
                 .parse(reader)) {
 
             for (CSVRecord rec : parser) {
-                int rowNumber = (int) rec.getRecordNumber() + 1;
+                // The record number skips '#' comment lines; the line number is what the analyst's editor shows.
+                int rowNumber = (int) parser.getCurrentLineNumber();
                 String raw = rec.toString();
 
                 // Names the column being read, so a bad row says which value was wrong.
@@ -77,6 +78,10 @@ public class TpaTwoParser implements ClaimRowParser {
                     long amountCents = parseAmountCents(rec.get(field));
                     field = "claim_status";
                     String status = rec.get(field).trim();
+                    // An unseen status is reported as a bad row, never guessed as paid.
+                    if (!"P".equalsIgnoreCase(status) && !"V".equalsIgnoreCase(status)) {
+                        throw new IllegalArgumentException("unknown status");
+                    }
                     boolean isVoid = "V".equalsIgnoreCase(status);
                     long effectiveAmount = isVoid ? 0L : amountCents;
 

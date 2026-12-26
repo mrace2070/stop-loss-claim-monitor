@@ -88,6 +88,11 @@ public class ClaimFileIngestService {
         // correct group (otherwise we'd silently return the other group's record).
         validateFilenamePrefix(filename, group.getExternalId());
 
+        // One ingest per group at a time, held until commit. Without it two concurrent files can
+        // each sum spend without the other's rows and both miss a threshold the pair crossed, and
+        // two identical files race past the hash check into a unique-key error.
+        jdbc.query("SELECT pg_advisory_xact_lock(?)", rs -> null, groupId);
+
         String contentHash = sha256Hex(fileBytes);
         var existing = claimFileRepo.findByContentHash(contentHash);
         if (existing.isPresent()) {

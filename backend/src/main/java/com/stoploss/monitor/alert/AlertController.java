@@ -31,16 +31,29 @@ public class AlertController {
             @RequestParam(value = "page", defaultValue = "0") int page,
             @RequestParam(value = "size", defaultValue = "25") int size,
             @AuthenticationPrincipal AppUserPrincipal principal) {
-        AlertStatus filter = null;
-        if (status != null && !status.isBlank()) {
-            try {
-                filter = AlertStatus.valueOf(status.toUpperCase());
-            } catch (IllegalArgumentException e) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                        "status must be OPEN or ACKNOWLEDGED");
-            }
+        return alertService.listForGroup(groupId, parseStatus(status), page, size, principal);
+    }
+
+    /** The analyst's queue across every group, newest first. */
+    @GetMapping("/alerts")
+    @PreAuthorize("hasRole('ANALYST')")
+    public AlertsPage listAll(
+            @RequestParam(value = "status", required = false) String status,
+            @RequestParam(value = "page", defaultValue = "0") int page,
+            @RequestParam(value = "size", defaultValue = "25") int size,
+            @AuthenticationPrincipal AppUserPrincipal principal) {
+        return alertService.listAllGroups(parseStatus(status), page, size, principal);
+    }
+
+    private static AlertStatus parseStatus(String status) {
+        if (status == null || status.isBlank()) {
+            return null;
         }
-        return alertService.listForGroup(groupId, filter, page, size, principal);
+        try {
+            return AlertStatus.valueOf(status.toUpperCase());
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "status must be OPEN or ACKNOWLEDGED");
+        }
     }
 
     @PostMapping("/alerts/{id}/acknowledge")
