@@ -13,10 +13,13 @@ server {
     add_header Cache-Control "no-cache";
   }
 
-  # Proxy API to backend container on the compose network.
+  # BACKEND_URL is filled in at container start by the nginx image's template
+  # step: http://backend:8080 on compose, the backend's https URL on Cloud Run.
   location /api/ {
-    proxy_pass http://backend:8080/api/;
-    proxy_set_header Host $host;
+    proxy_pass ${BACKEND_URL}/api/;
+    # Cloud Run routes by Host, so send the backend's host name (and SNI), not ours.
+    proxy_set_header Host $proxy_host;
+    proxy_ssl_server_name on;
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     proxy_set_header X-Forwarded-Proto $scheme;

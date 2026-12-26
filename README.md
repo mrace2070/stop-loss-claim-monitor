@@ -1,46 +1,152 @@
 # Stop-Loss Claim Monitor
 
-A small full-stack application for a fictional health insurer that sells stop-loss cover to self-funded employers.
-Analysts upload monthly claim files, the app tracks each member's spend for the policy year, and it raises alerts as
-members get close to their deductible.
+A small full-stack app for a fictional health insurer that sells stop-loss
+cover to self-funded employers. Analysts upload monthly claim files from two
+claims administrators (TPAs), each in its own CSV layout. The app keeps each
+member's spend per policy year and raises alerts at 50%, 75% and 100% of
+their deductible.
 
-> This is a take-home engineering assessment. All data is synthetic.
+> Take-home engineering assessment. All data is synthetic.
 
-## Status
+## Run it
 
-Scaffolding in progress. See [`DECISIONS.md`](DECISIONS.md) and [`AI.md`](AI.md) as they are filled in.
-
-## Stack
-
-- **Backend:** Java 21, Spring Boot 3.3, Spring Security, Spring Data JPA, Flyway, PostgreSQL
-- **Frontend:** React + TypeScript + Vite + Tailwind, delivered as a Progressive Web App (PWA)
-- **Auth:** JWT (role-based: analyst / broker)
-- **Tests:** JUnit 5, Mockito, Testcontainers (PostgreSQL), Spring Boot Test / MockMvc
-- **Ops:** Docker + docker-compose, GitHub Actions CI, Terraform (AWS target) for IaC
-
-## Running
+Needs Docker. From the repo root:
 
 ```bash
 docker compose up --build
 ```
 
-Services:
-
-| Service | Port | What it is |
+| Service | URL | Notes |
 |---|---|---|
-| `postgres` | 55432 | Postgres 16 with a named volume (host port 55432 → container 5432; avoids colliding with a native Postgres on 5432) |
-| `backend` | 8080 | Spring Boot API; waits for postgres health |
-| `frontend` | 5173 | React PWA served by nginx, proxying `/api` → backend |
+| Frontend | <http://localhost:5173> | React PWA served by nginx; proxies `/api` to the backend |
+| Backend | <http://localhost:8080> | Spring Boot API; health at `/actuator/health` |
+| Postgres | `localhost:55432` | Host port 55432, not 5432, to avoid clashing with a local Postgres |
 
-Health check once the backend is up: <http://localhost:8080/actuator/health>.
+The first start creates the schema (Flyway) and loads the reference data:
+groups, policy years, members, lasers and three users.
+
+## Log in
+
+All three seeded users have the password `password` (local and CI only;
+the Cloud Run deployment never seeds them).
+
+| Email | Role | Can see |
+|---|---|---|
+| `analyst@example.test` | Analyst | All groups; can upload files and acknowledge alerts |
+| `broker.a@example.test` | Broker | Group A only, read-only |
+| `broker.b@example.test` | Broker | Group B only, read-only |
+
+## Try it
+
+The brief's sample files are in `backend/src/test/resources/fixtures/claims/`.
+
+1. Log in as the analyst. On **Upload**, pick Group A and upload
+   `GA_2026-01.csv`: 222 rows, 221 loaded, 1 ignored (the file's TRAILER
+   summary row), no alerts.
+2. Upload `GA_2026-04.csv`: 226 rows loaded and two alerts fire, both for
+   member A-0011 (50% and 75% of the $50,000 deductible).
+3. Upload `GA_2026-04_resend.csv`. It's byte-for-byte the same as the
+   previous file, so it's reported as a duplicate and nothing changes.
+4. Pick Group B and upload `GB_2026-04.csv` (the second TPA's layout): 181
+   rows loaded.
+5. **Spend** shows each member's spend, deductible, % used and excess for a
+   policy year. **Alerts** lists open alerts; **Acknowledge** needs a note.
+6. To see bad-row reporting, copy a GA file, change one member id to
+   `A-9999`, and upload it. **Files** shows the rejected row with its row
+   number and reason ("Unknown member A-9999 for group GA").
+7. Log in as `broker.a@example.test`. Only Group A is listed, and the
+   **Upload** page and **Acknowledge** button are not shown. The API refuses
+   Group B directly:
+
+   ```bash
+   TOKEN=$(curl -s -X POST http://localhost:5173/api/auth/login \
+     -H 'Content-Type: application/json' \
+     -d '{"email":"broker.a@example.test","password":"password"}' \
+     | sed -E 's/.*"token":"([^"]+)".*/\1/')
+   # Group B is id 2 on a fresh database
+   curl -s -o /dev/null -w '%{http_code}\n' \
+     -H "Authorization: Bearer $TOKEN" http://localhost:5173/api/groups/2/alerts
+   # 403
+   ```
+
+## What's covered
+
+| Brief requirement | Where |
+|---|---|
+| 1. Analyst and broker roles; brokers see only their groups | `backend/.../security/` (JWT filter, `GroupAccess`), `SecurityConfig` |
+| 2. Upload for two TPA layouts; bad rows reported; re-upload changes nothing | `backend/.../ingest/` (`TpaOneParser`, `TpaTwoParser`, `ClaimFileIngestService`) |
+| 3. Spend per member per policy year: deductible (laser override), % used, excess | `backend/.../spend/` |
+| 4. Alerts at 50/75/100%, analyst acknowledge with a note | `backend/.../alert/` |
+| 5. Relational database with migrations | PostgreSQL 16, Flyway `V1`–`V3` in `backend/src/main/resources/db/migration/` |
+| 6. Tests for claim versions, alerts and access control | See "Tests" below |
+| 7. One command runs everything with seed data and logins | `docker compose up --build` |
+| 8. CI | `.github/workflows/ci.yml` |
+| 9. Infrastructure as code | `infra/` (Terraform, GCP) |
+
+## Tests
+
+The backend tests run against the compose Postgres, so start it first.
+Needs Java 21 and Maven.
+
+```bash
+docker compose up -d postgres
+cd backend
+mvn test
+```
+
+40 tests, including the three rule matrices the brief asks for:
+
+| Class | What it proves |
+|---|---|
+| `ingest/VersionRuleMatrixTest` | Newer version wins; older ignored; same version + same values is a no-op; same version + different values is an error; a reversed version counts as $0 |
+| `alert/AlertRuleMatrixTest` | Each threshold fires once; one file can cross several; a drop then rise does not re-fire; a laser deductible overrides the group's |
+| `security/AccessControlMatrixTest` | Broker A gets 403 on every Group B endpoint and on analyst-only actions; 200 on its own group; a policy year from another group returns 404 |
+
+## CI
+
+`.github/workflows/ci.yml` runs on every push and pull request, with three
+parallel jobs:
+
+- **backend:** `mvn verify` against a Postgres 16 service container.
+- **frontend:** `npm ci` and `npm run build` (TypeScript type-check + Vite build).
+- **terraform:** `fmt -check`, `init -backend=false` and `validate` on `infra/`. No cloud credentials.
+
+## Infrastructure
+
+`infra/` is Terraform for Google Cloud: two Cloud Run services (API and
+frontend), Cloud SQL Postgres 16 with a private IP only, Secret Manager for
+the database password and JWT secret, Artifact Registry, and one service
+account per service. It's validated in CI and has never been applied.
+Design notes are in [`DECISIONS.md`](DECISIONS.md) ("Infrastructure
+(Phase 6)").
+
+To deploy for real, build and push both images to the Artifact Registry
+repository, then:
+
+```bash
+cd infra
+terraform init -backend-config="bucket=<state-bucket>" -backend-config="prefix=stoploss"
+terraform apply -var project_id=<project> \
+  -var backend_image=<region>-docker.pkg.dev/<project>/stoploss/backend:<tag> \
+  -var frontend_image=<region>-docker.pkg.dev/<project>/stoploss/frontend:<tag>
+```
+
+On a brand-new project, apply `google_artifact_registry_repository.images`
+first (`-target`), so the repository exists before you push the images.
+
+## Stack
+
+- **Backend:** Java 21, Spring Boot 3.3, Spring Security (JWT), JPA + JdbcTemplate, Flyway, PostgreSQL 16
+- **Frontend:** React 18, TypeScript, Vite, Tailwind, TanStack Query; installable PWA
+- **Ops:** Docker Compose, GitHub Actions, Terraform (GCP)
 
 ## Documents
 
-- `README.md` — this file: how to run, architecture, what works
-- `DECISIONS.md` — key design decisions and the shortcut list
-- `AI.md` — how AI tools were used, where they got things wrong, hours spent
-- `PRODUCTION.md` — one-page view of what changes for 50 insurers / 5M members / ~100M claim rows a year
+- [`DECISIONS.md`](DECISIONS.md): design decisions and the shortcut list (what was cut, the risk, and when to fix it)
+- [`AI.md`](AI.md): how AI tools were used, where they went wrong, and what wasn't handed to them
+- [`PRODUCTION.md`](PRODUCTION.md): what changes for 50 insurers, 5M members and ~100M claim rows a year
+- [`PHASE5_BREAKDOWN.md`](PHASE5_BREAKDOWN.md), [`PHASE6_BREAKDOWN.md`](PHASE6_BREAKDOWN.md): how the last two phases were sequenced
 
 ## License
 
-Private take-home project; code is shared under no license. Do not reuse without permission.
+Private take-home project; shared under no license. Do not reuse without permission.
