@@ -257,11 +257,59 @@ smoke); rule matrices use the in-memory builder.
   The drop-then-rise test is the one most likely to regress on a future
   spend-query edit; it asserts both `firedAlerts` empty on the rise AND
   the total alert count for the member staying at 1.
+- **Access-control tenancy matrix** (`security/AccessControlMatrixTest`) —
+  sixteen MockMvc cases run through the real filter chain with real JWTs
+  minted by `JwtTestSupport`, so the test exercises
+  `JwtAuthenticationFilter` + `GroupAccess.assertCanRead` + `@PreAuthorize`
+  together rather than any one in isolation. Picked MockMvc + real JWT over
+  Spring Security Test's `@WithMockUser` because a real token proves the
+  filter + principal-loading path actually wire up; a mocked `SecurityContext`
+  bypasses both and would hide a JWT-parsing regression. Shape: broker A on
+  group B returns 403 on every tenant-scoped endpoint (claim-files list,
+  policy-years, spend, alerts, members, claim-file errors, upload,
+  acknowledge); broker A on own group A returns 200 on every GET (one assert
+  per endpoint — content is covered elsewhere); broker A on own group A
+  returns 403 on the two analyst-only writes; analyst with group A in the
+  URL but group B's `policyYearId` returns 404 (the deliberate
+  membership-hiding blur in `SpendService`).
 
 Gotcha caught during writing: the content-hash short-circuit fires before
 the row-hash no-op can, so a same-values test must differ the file bytes
 somehow (a decoy row works). The `sameVersionSameValuesIsNoOp` test carries
 a one-line comment to that effect.
+
+### CI (Phase 5)
+
+One workflow at `.github/workflows/ci.yml`, two jobs — backend and frontend
+run in parallel on `ubuntu-latest`.
+
+- **Backend job** runs `mvn -B -ntp verify` against a GH service container
+  of `postgres:16-alpine`. The job runs directly on the runner, so the
+  service is reachable at `localhost:5432`; `DATABASE_URL` is set in the
+  step env to the right JDBC URL (port 5432, not the 55432 the host
+  mapping uses locally to dodge a Windows native Postgres). `JWT_SECRET`
+  is set to a CI-only value long enough for jjwt's HS256 (the production
+  one belongs in a secret manager, per `PRODUCTION.md`). `SEED_ON_STARTUP`
+  stays `"true"` so the seed loader populates GA/GB/GC/GD, lasers, and the
+  three test users every CI run. `cache: maven` on `setup-java@v4`
+  handles `~/.m2`.
+- **Frontend job** runs `npm ci` + `npm run build`. The project's `build`
+  script is `tsc -b && vite build`, so a TypeScript error fails CI — no
+  separate typecheck step needed. `cache: npm` + `cache-dependency-path:
+  frontend/package-lock.json` on `setup-node@v4` handles `~/.npm`.
+
+Why GH service container, not Testcontainers in CI? The local shortcut
+list has the "Testcontainers vs Docker-Desktop pipe on Windows" row;
+flipping that back on would help local dev but not CI (which runs on
+Linux where the pipe problem doesn't exist). A GH service container is
+simpler — one `services:` block, no Testcontainers lifecycle to think
+about, and tests connect via env-var URL exactly the way they do with
+compose Postgres locally. That shortcut row stays open for the Windows
+local-dev path.
+
+Triggers: `push` on every branch plus `pull_request`. That gives us
+green-check feedback on feature branches before a PR opens, and the
+required green on the PR itself.
 
 ## Shortcut list
 
@@ -271,7 +319,7 @@ a one-line comment to that effect.
 | Seed password is `"password"` | Convenience for grader + local dev | Shared across all seed users | Any shared or hosted environment | 15m (env-sourced per-user passwords) |
 | PWA icons are SVG only | Modern browsers accept SVG manifest icons | Some installers (older Safari, some Android launchers) want PNG | Any install surface that refuses to install | 30m (generate PNG set with `@vite-pwa/assets-generator`) |
 | `SeedLoader` runs in integration tests too | Keeps the smoke test close to a real boot | Adds a few hundred ms to each test start; couples tests to seed state | Test suite slows noticeably, or a test needs an empty DB | 15m (profile-gated `SEED_ON_STARTUP=false` in tests) |
-| Smoke test uses the compose Postgres, not Testcontainers | Windows + Docker Desktop 4.54 pipe returns a stub to raw HTTP clients (the Testcontainers Java client), and the Docker Desktop "default socket" toggle is hidden in this version. Spending 10 min was enough; moving on. | Test state carries between runs; CLAUDE.md "Testcontainers only" is violated for one test | First Phase-2 test that needs an empty DB, or CI where we can flip the socket toggle | 10m (restore `@Testcontainers + @ServiceConnection`; already imported in pom) |
+| Backend tests use the compose Postgres on local Windows, not Testcontainers | Windows + Docker Desktop 4.54 pipe returns a stub to raw HTTP clients (the Testcontainers Java client). CI side-stepped by using a GH Postgres service container on Linux (see "CI (Phase 5)" above), so this shortcut only binds on local Windows now | Test state can carry between runs on local Windows (CI is a fresh service container every run); CLAUDE.md's "Testcontainers only" is violated for the local path | A dev who wants in-process Testcontainers locally, or we move CI to a matrix that includes Windows | 10m (restore `@Testcontainers + @ServiceConnection`; already imported in pom) |
 | JPA entities only for the rows an endpoint lists; writes stay `JdbcTemplate` | Hot-path inserts (claim_version, claim_row_error) are faster and more predictable without JPA dirty-check; entities add value when a row is returned to the UI | Two SQL "styles" in the repo | A future query needs type-safe joins across claim/claim_version | 1–2h to flesh out entities + repos for `Claim`, `ClaimVersion`, `Member`, `PolicyYear` |
 | Ingest parses the whole file into memory and does per-row DB round-trips (~3 queries/row) | Brief's monthly files are ~300 rows / ~20 KB; a 300-row file ingests in under a second | Pathological files (50 k rows, >10 MB) would hold the whole upload in a byte array AND cost ~150 k queries | Any single file routinely >50 k rows or >10 MB, or an "optional extras" benchmark at 200 k rows | 2–3h: stream the `CSVParser`, batch inserts via `JdbcTemplate.batchUpdate`, drop the per-row max-version lookup in favour of a per-file in-memory map keyed by `(claim_id)` |
 | Two concurrent uploads of the same file to the same group are not serialized | File-level hash dedup + `UNIQUE (claim_id, version)` prevent corruption of totals; the second ingest just hits the hash short-circuit or the row-hash no-op path | In a rare race, both could pass the `findByContentHash` lookup before either INSERT lands, then one would get a unique-constraint error at COMMIT and the whole second ingest rolls back — safe but noisy | An "optional extras" item of the brief, or production traffic | 1h: `SELECT ... FOR UPDATE` on `(group_id)` or an advisory lock keyed by content hash |
