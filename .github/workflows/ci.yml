@@ -75,3 +75,23 @@ jobs:
       - name: Build
         working-directory: frontend
         run: npm run build
+
+  terraform:
+    name: terraform (fmt + validate)
+    runs-on: ubuntu-latest
+
+    # Checks infra/ without a cloud account: no credentials, no state bucket,
+    # nothing planned or applied.
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+
+      - name: Format check
+        run: terraform -chdir=infra fmt -check -recursive
+
+      - name: Init (providers only, no backend)
+        run: terraform -chdir=infra init -backend=false -input=false
+
+      - name: Validate
+        run: terraform -chdir=infra validate

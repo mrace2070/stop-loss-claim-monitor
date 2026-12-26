@@ -97,7 +97,7 @@ so parsers must be robust and the pipeline must fail gracefully on unknown layou
 | Frontend data | TanStack Query + Axios |
 | Container | Docker, docker-compose |
 | CI | GitHub Actions |
-| IaC | Terraform targeting AWS (ECS Fargate + RDS Postgres + ALB) |
+| IaC | Terraform targeting GCP (Cloud Run + Cloud SQL Postgres + Secret Manager), under `infra/` |
 
 Java base package: **`com.stoploss.monitor`**.
 
