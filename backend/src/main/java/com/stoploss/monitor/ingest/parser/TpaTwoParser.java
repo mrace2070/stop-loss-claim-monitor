@@ -61,21 +61,29 @@ public class TpaTwoParser implements ClaimRowParser {
                 int rowNumber = (int) rec.getRecordNumber() + 1;
                 String raw = rec.toString();
 
+                // Names the column being read, so a bad row says which value was wrong.
+                String field = "claim_number";
                 try {
-                    String claimId = rec.get("claim_number").trim();
-                    int version = Integer.parseInt(rec.get("version").trim());
-                    String memberId = rec.get("member").trim();
-                    LocalDate serviceDate = LocalDate.parse(rec.get("dos").trim());
-                    LocalDate paidDate = parseOptionalIsoDate(rec.get("paid_dt"));
-                    long amountCents = parseAmountCents(rec.get("amount"));
-                    String status = rec.get("claim_status").trim();
+                    String claimId = rec.get(field).trim();
+                    field = "version";
+                    int version = Integer.parseInt(rec.get(field).trim());
+                    field = "member";
+                    String memberId = rec.get(field).trim();
+                    field = "dos";
+                    LocalDate serviceDate = LocalDate.parse(rec.get(field).trim());
+                    field = "paid_dt";
+                    LocalDate paidDate = parseOptionalIsoDate(rec.get(field));
+                    field = "amount";
+                    long amountCents = parseAmountCents(rec.get(field));
+                    field = "claim_status";
+                    String status = rec.get(field).trim();
                     boolean isVoid = "V".equalsIgnoreCase(status);
                     long effectiveAmount = isVoid ? 0L : amountCents;
 
                     rows.add(new ParsedRow(rowNumber, raw, claimId, version, memberId,
                             serviceDate, paidDate, effectiveAmount, status, isVoid, null));
                 } catch (RuntimeException e) {
-                    rows.add(ParsedRow.error(rowNumber, raw, "unparseable row: " + e.getMessage()));
+                    rows.add(ParsedRow.error(rowNumber, raw, ParsedRow.unreadable(rec, field)));
                 }
             }
         }

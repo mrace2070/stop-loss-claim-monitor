@@ -71,20 +71,27 @@ public class TpaOneParser implements ClaimRowParser {
                     continue;
                 }
 
+                // Names the column being read, so a bad row says which value was wrong.
+                String field = "Adj Seq";
                 try {
-                    int version = Integer.parseInt(rec.get("Adj Seq").trim());
-                    String memberId = rec.get("Member ID").trim();
-                    LocalDate serviceDate = LocalDate.parse(rec.get("Service Date").trim(), DATE);
-                    LocalDate paidDate = parseOptionalDate(rec.get("Paid Date"));
-                    long amountCents = parseAmountCents(rec.get("Paid Amount"));
-                    String status = rec.get("Status");
+                    int version = Integer.parseInt(rec.get(field).trim());
+                    field = "Member ID";
+                    String memberId = rec.get(field).trim();
+                    field = "Service Date";
+                    LocalDate serviceDate = LocalDate.parse(rec.get(field).trim(), DATE);
+                    field = "Paid Date";
+                    LocalDate paidDate = parseOptionalDate(rec.get(field));
+                    field = "Paid Amount";
+                    long amountCents = parseAmountCents(rec.get(field));
+                    field = "Status";
+                    String status = rec.get(field);
                     boolean isVoid = "REVERSED".equalsIgnoreCase(status);
                     long effectiveAmount = isVoid ? 0L : amountCents;
 
                     rows.add(new ParsedRow(rowNumber, raw, claimId, version, memberId,
                             serviceDate, paidDate, effectiveAmount, status, isVoid, null));
                 } catch (RuntimeException e) {
-                    rows.add(ParsedRow.error(rowNumber, raw, "unparseable row: " + e.getMessage()));
+                    rows.add(ParsedRow.error(rowNumber, raw, ParsedRow.unreadable(rec, field)));
                 }
             }
         }

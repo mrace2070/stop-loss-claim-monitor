@@ -143,7 +143,7 @@ public class ClaimFileIngestService {
             Long memberId = memberIdByExternal.get(row.memberExternalId());
             if (memberId == null) {
                 recordError(fileId, row.rowNumber(),
-                        "Unknown member " + row.memberExternalId() + " for group " + group.getExternalId(),
+                        memberNotInGroupReason(row.memberExternalId(), group.getExternalId()),
                         row.rawContent(), responseErrors);
                 errored++;
                 continue;
@@ -222,6 +222,18 @@ public class ClaimFileIngestService {
                 rs -> { map.put(rs.getString(1), rs.getLong(2)); },
                 groupId);
         return map;
+    }
+
+    /** Error path only: tells "belongs to another group" apart from "doesn't exist". */
+    private String memberNotInGroupReason(String memberExternalId, String groupExternalId) {
+        List<String> otherGroups = jdbc.queryForList("""
+                SELECT g.external_id FROM member m JOIN employer_group g ON g.id = m.group_id
+                WHERE m.external_id = ? ORDER BY g.external_id LIMIT 1
+                """, String.class, memberExternalId);
+        return otherGroups.isEmpty()
+                ? "Unknown member " + memberExternalId + " for group " + groupExternalId
+                : "Member " + memberExternalId + " belongs to group " + otherGroups.get(0)
+                        + ", not " + groupExternalId;
     }
 
     private List<PolicyYearRow> loadPolicyYears(long groupId) {
