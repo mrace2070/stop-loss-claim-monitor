@@ -101,6 +101,11 @@ public class ClaimFileIngestService {
         }
 
         String content = new String(fileBytes, StandardCharsets.UTF_8);
+        // Excel's "CSV UTF-8" starts the file with a byte-order mark, which would
+        // otherwise glue itself to the first column name and fail the layout match.
+        if (content.startsWith("\uFEFF")) {
+            content = content.substring(1);
+        }
         List<String> header = sniffHeader(content);
         ClaimRowParser parser = parsers.stream()
                 .filter(p -> p.handles(header))
@@ -279,8 +284,14 @@ public class ClaimFileIngestService {
                 row.amountCents(), row.status(), row.isVoid(), policyYearId, fileId, rowHash);
     }
 
+    // claim_row_error.reason is VARCHAR(500); reasons quote the bad value, which can be any length.
+    private static final int MAX_REASON_LENGTH = 500;
+
     private void recordError(long fileId, int rowNumber, String reason, String rawContent,
                              List<IngestResult.RowErrorView> responseBuffer) {
+        if (reason.length() > MAX_REASON_LENGTH) {
+            reason = reason.substring(0, MAX_REASON_LENGTH - 3) + "...";
+        }
         jdbc.update(
                 "INSERT INTO claim_row_error (source_file_id, row_number, reason, raw_content)"
                         + " VALUES (?, ?, ?, ?)",

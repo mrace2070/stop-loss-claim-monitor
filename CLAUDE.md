@@ -84,7 +84,7 @@ so parsers must be robust and the pipeline must fail gracefully on unknown layou
 | Layer | Choice |
 |---|---|
 | Backend language | Java 21 (LTS) |
-| Framework | Spring Boot 3.3.x |
+| Framework | Spring Boot 3.5.x |
 | Build | Maven |
 | DB | PostgreSQL 16 |
 | Migrations | Flyway |

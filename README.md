@@ -126,7 +126,7 @@ cd backend
 mvn test
 ```
 
-45 tests, including the three rule matrices the brief asks for:
+60 tests, including the three rule matrices the brief asks for:
 
 | Class | What it proves |
 |---|---|
@@ -134,6 +134,7 @@ mvn test
 | `ingest/VersionRuleMatrixTest` | Newer version wins; older ignored; same version + same values is a no-op; same version + different values is an error; a reversed version counts as $0 |
 | `alert/AlertRuleMatrixTest` | Each threshold fires once; one file can cross several; a drop then rise does not re-fire; a laser deductible overrides the group's |
 | `security/AccessControlMatrixTest` | Broker A gets 403 on every Group B endpoint and on analyst-only actions; 200 on its own group; a policy year from another group returns 404 |
+| `ingest/IngestRobustnessTest`, `common/ClientErrorStatusTest` | A file with an Excel byte-order mark loads; a huge bad value is reported, not a 500; client mistakes get 400/404/405; brokers can't read actuator metrics |
 
 ## CI
 
@@ -169,7 +170,7 @@ first (`-target`), so the repository exists before you push the images.
 
 ## Stack
 
-- **Backend:** Java 21, Spring Boot 3.3, Spring Security (JWT), JPA + JdbcTemplate, Flyway, PostgreSQL 16
+- **Backend:** Java 21, Spring Boot 3.5, Spring Security (JWT), JPA + JdbcTemplate, Flyway, PostgreSQL 16
 - **Frontend:** React 18, TypeScript, Vite, Tailwind, TanStack Query; installable PWA
 - **Ops:** Docker Compose, GitHub Actions, Terraform (GCP)
 

@@ -20,9 +20,19 @@ public class JwtService {
     private final SecretKey key;
     private final Duration ttl;
 
+    /** The fallback in application.yml. It's public in the repo, so it may only sign demo tokens. */
+    static final String PUBLIC_FALLBACK_SECRET = "change-me-in-production-at-least-32-bytes-of-random-material";
+
     public JwtService(
             @Value("${app.security.jwt.secret}") String secret,
-            @Value("${app.security.jwt.expiration-minutes:60}") long minutes) {
+            @Value("${app.security.jwt.expiration-minutes:60}") long minutes,
+            @Value("${app.seed.load-on-startup:true}") boolean seedDemoData) {
+        // Seeding off means a real deployment. Starting it with a key anyone can read
+        // in the repo would let anyone sign an analyst token, so refuse to start.
+        if (!seedDemoData && PUBLIC_FALLBACK_SECRET.equals(secret)) {
+            throw new IllegalStateException(
+                    "JWT_SECRET is not set: refusing to start a non-demo deployment with the public fallback key");
+        }
         this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
         this.ttl = Duration.ofMinutes(minutes);
     }
