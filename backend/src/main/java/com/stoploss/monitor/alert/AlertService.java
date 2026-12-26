@@ -1,5 +1,7 @@
 package com.stoploss.monitor.alert;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -175,14 +177,7 @@ public class AlertService {
         Long total = jdbc.queryForObject(countSql.toString(), Long.class, countArgs.toArray());
         long totalElements = total == null ? 0L : total;
 
-        String listSql = "SELECT a.id, m.group_id, m.id AS member_id, m.external_id,"
-                + " m.first_name, m.last_name,"
-                + " py.id AS py_id, py.start_date, py.end_date,"
-                + " a.threshold, a.status, a.spend_cents_at_fire, a.deductible_cents_at_fire,"
-                + " a.fired_at, a.acknowledged_at, a.acknowledged_by_email, a.note"
-                + " FROM alert a"
-                + " JOIN member m       ON m.id = a.member_id"
-                + " JOIN policy_year py ON py.id = a.policy_year_id"
+        String listSql = ALERT_SELECT
                 + " WHERE m.group_id = ?"
                 + (statusFilter == null ? "" : " AND a.status = ?")
                 + " ORDER BY a.fired_at DESC, a.id DESC"
@@ -191,7 +186,24 @@ public class AlertService {
         listArgs.add(safeSize);
         listArgs.add(offset);
 
-        List<AlertView> content = jdbc.query(listSql, (rs, i) -> new AlertView(
+        List<AlertView> content = jdbc.query(listSql, AlertService::mapAlert, listArgs.toArray());
+
+        int totalPages = (int) Math.ceil(totalElements / (double) safeSize);
+        return new AlertsPage(content, safePage, safeSize, totalElements, totalPages);
+    }
+
+    // Shared by the list and the single-alert read so the two can't drift apart.
+    private static final String ALERT_SELECT = "SELECT a.id, m.group_id, m.id AS member_id, m.external_id,"
+            + " m.first_name, m.last_name,"
+            + " py.id AS py_id, py.start_date, py.end_date,"
+            + " a.threshold, a.status, a.spend_cents_at_fire, a.deductible_cents_at_fire,"
+            + " a.fired_at, a.acknowledged_at, a.acknowledged_by_email, a.note"
+            + " FROM alert a"
+            + " JOIN member m       ON m.id = a.member_id"
+            + " JOIN policy_year py ON py.id = a.policy_year_id";
+
+    private static AlertView mapAlert(ResultSet rs, int rowNum) throws SQLException {
+        return new AlertView(
                 rs.getLong("id"),
                 rs.getLong("group_id"),
                 rs.getLong("member_id"),
@@ -207,19 +219,13 @@ public class AlertService {
                 toInstant(rs.getTimestamp("fired_at")),
                 toInstant(rs.getTimestamp("acknowledged_at")),
                 rs.getString("acknowledged_by_email"),
-                rs.getString("note")), listArgs.toArray());
-
-        int totalPages = (int) Math.ceil(totalElements / (double) safeSize);
-        return new AlertsPage(content, safePage, safeSize, totalElements, totalPages);
+                rs.getString("note"));
     }
 
-    /** Overload kept for callers that want a single alert back (e.g. acknowledge). */
-    private AlertView findOne(long groupId, long alertId, AppUserPrincipal principal) {
-        AlertsPage page = listForGroup(groupId, null, 0, 100, principal);
-        return page.content().stream()
-                .filter(v -> v.id().equals(alertId))
-                .findFirst()
-                .orElse(null);
+    /** Reads one alert by id. (It used to search the group's newest 100 and miss older ones.) */
+    private AlertView findOne(long alertId) {
+        List<AlertView> found = jdbc.query(ALERT_SELECT + " WHERE a.id = ?", AlertService::mapAlert, alertId);
+        return found.isEmpty() ? null : found.get(0);
     }
 
     @Transactional(rollbackFor = Exception.class, timeout = 10)
@@ -241,7 +247,7 @@ public class AlertService {
         if (updated == 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "alert is not open");
         }
-        AlertView view = findOne(groupId, alertId, principal);
+        AlertView view = findOne(alertId);
         if (view == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "alert disappeared");
         }

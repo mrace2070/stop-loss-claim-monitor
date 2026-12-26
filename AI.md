@@ -93,6 +93,17 @@ How AI tools were set up and driven through this build.
    planted bad rows were caught); the messages were fixed and
    `BriefDatasetTest` now loads every file. Lesson: "tests pass" only covers
    the inputs the tests use; load the whole sample set the brief ships.
+8. **The Phase 7 message fix created a new failure.** To make bad-row
+   reasons readable, the AI made them quote the bad value ("Unreadable Paid
+   Amount 'N/A'") but didn't check the length of the `reason` column
+   (`VARCHAR(500)`). A 600-character garbled cell then broke the database
+   insert, and the whole upload failed with a 500. The tests passed because
+   none used a long value. Caught in Phase 8 by asking for a review of the
+   code for null pointers and vulnerabilities, then probing a fresh stack
+   with hostile inputs, not just the sample files. Fix: cut reasons to the
+   column size in the one place they're written, plus a test with a
+   600-character value. Lesson: when a message starts echoing user input,
+   check where it's stored.
 
 ## What was deliberately not handed to AI
 
@@ -135,4 +146,5 @@ submission; the AI can't see wall-clock time._
 - Phase 5F (doc catch-up): ~X h
 - Phase 6 (Terraform on GCP, CI terraform job, README): ~X h
 - Phase 7 (brief check, all 16 files, error messages, docs to final size): ~X h
+- Phase 8 (fresh-clone check, review fixes, dependency upgrades): ~X h
 - **Total**: ~X h

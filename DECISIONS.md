@@ -6,7 +6,7 @@ go wrong, what would tell us it is time to fix it, and roughly what the fix cost
 ## Decisions
 
 ### Stack
-- **Java 21 + Spring Boot 3.3 + PostgreSQL 16 + Flyway** for the backend. Standard enterprise JVM stack; the choice
+- **Java 21 + Spring Boot 3.5 + PostgreSQL 16 + Flyway** for the backend. Standard enterprise JVM stack; the choice
   matches the Solution-Architect framing of this submission.
 - **React + Vite + Tailwind + `vite-plugin-pwa`** for the frontend. PWA scope is deliberately minimal: install
   shell + offline cache of static assets. No offline mutations.
@@ -385,6 +385,31 @@ never applied (CLAUDE.md: infrastructure must *read* correctly, not *run*).
   lasers, dollars and closeness disagree (A-0007's $60k against a $120k
   laser is 50%, below a $40k member at 80%).
 
+### Hardening (Phase 8)
+
+A fresh-clone run and a code review after Phase 7. Each fix has a test that
+fails without it.
+
+- **Acknowledge reads the alert back by id.** It used to search the group's
+  100 newest alerts, so acknowledging any older alert answered 404 and rolled
+  back (`AcknowledgeOldAlertTest`).
+- **Row-error reasons are cut to the 500-character column**, so one garbled
+  cell is reported instead of failing the whole upload with a 500.
+- **A UTF-8 byte-order mark is stripped** before the layout check. Excel's
+  "CSV UTF-8" adds one, and the file was rejected as an unknown layout.
+- **Client mistakes get 4xx, not 500.** The error handler extends Spring's
+  `ResponseEntityExceptionHandler`, so malformed JSON, mistyped or missing
+  parameters, unknown paths and wrong methods map to 400/404/405 instead of
+  the catch-all 500 (`ClientErrorStatusTest`).
+- **Actuator exposes `health` only.** Brokers from outside firms could read
+  `/actuator/metrics` and `/actuator/info`.
+- **No public JWT key outside the demo.** `JwtService` refuses to start with
+  the fallback key from `application.yml` when seeding is off
+  (`JwtSecretGuardTest`).
+- **Dependencies:** Spring Boot 3.3.5 → 3.5.16 and `react-router-dom` 6 → 7.
+  OSV.dev listed ~100 advisories against the backend's runtime libraries on
+  3.3.5 and 33 on 3.5.16. Neither upgrade needed code changes.
+
 ## Shortcut list
 
 | Shortcut | Why acceptable now | What could go wrong | Signal to fix | Rough fix cost |
@@ -405,3 +430,4 @@ never applied (CLAUDE.md: infrastructure must *read* correctly, not *run*).
 | Generated DB password and JWT secret are stored in Terraform state | Terraform creates them, so it records them; one fewer manual step | Anyone who can read the state bucket can read the secrets | First real `terraform apply` | The state bucket is private, versioned, CMEK-encrypted and limited to the deploy identity; or create the secret versions outside Terraform and reference them by name |
 | Frontend is nginx on Cloud Run, not a CDN | Same image as compose; one less moving part | Every static asset is served by a container; no edge caching | Real traffic, or slow first loads far from the region | 1–2h: Cloud Storage bucket + Cloud CDN behind a load balancer |
 | No custom domain, Cloud Armor (WAF) or deploy pipeline | Brief asks for IaC that reads correctly, not a running deployment; CI validates the Terraform but never applies it | `*.run.app` URLs only; no rate limit on `/api/auth/login`; images built and pushed by hand | Any deployment beyond a demo | 2–4h: GitHub → GCP via Workload Identity Federation, a load balancer with Cloud Armor and a managed certificate |
+| 33 known advisories remain in backend libraries on Spring Boot 3.5.16; Vite's dev server has a critical one | 3.5.16 is the newest 3.x and needed no code changes. Clearing the rest takes Spring Boot 4 (Jackson 3 and other breaking changes), too large a migration this close to submission. Vite's issue is in the local dev server only; production serves the built files from nginx | Some advisories may be reachable (Tomcat and Jackson ones especially); none was triaged one by one | Any real deployment, or a new advisory rated high for Tomcat or Spring MVC | 1–2 days: Spring Boot 4 + Vite major upgrade, then re-run the suite and OSV check |

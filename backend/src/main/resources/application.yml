@@ -41,7 +41,9 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
+        # Health only: every logged-in user, brokers from outside firms included,
+        # could otherwise read JVM, disk and request statistics.
+        include: health
   endpoint:
     health:
       show-details: when-authorized
@@ -49,7 +51,8 @@ management:
 app:
   security:
     jwt:
-      # In production this must be injected from a secret manager.
+      # In production this must be injected from a secret manager. The fallback is
+      # public, so JwtService refuses it when seeding is off (PUBLIC_FALLBACK_SECRET).
       secret: ${JWT_SECRET:change-me-in-production-at-least-32-bytes-of-random-material}
       expiration-minutes: ${JWT_EXPIRATION_MINUTES:60}
   seed:
