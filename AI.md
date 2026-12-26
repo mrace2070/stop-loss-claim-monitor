@@ -4,7 +4,17 @@ How AI tools were set up and driven through this build.
 
 ## Tools and setup
 
-- **Claude Code CLI**, model **Opus 4.7**. The CLI runs in a Windows 11
+- **Rules file: [`CLAUDE.md`](CLAUDE.md)** at the repo root, loaded by
+  Claude Code at the start of every session. It holds the brief's business
+  rules written as a contract, the code conventions, a **"hold back on"**
+  list (version resolver, alert state machine, ingest transaction,
+  access-control checks, migrations on seeded tables: the AI proposes, the
+  human reviews line by line), an **"encouraged"** list (boilerplate,
+  Dockerfiles, CI, Terraform, tests from the stated rules), and a
+  **"leave a note"** rule: any deviation gets a line in `DECISIONS.md`,
+  any AI mistake gets an entry below.
+- **Claude Code CLI**, model **Opus 4.7** at the start; later phases ran on
+  **Opus 5.5** after the CLI moved to the newer model. The CLI runs in a Windows 11
   PowerShell + Git Bash hybrid (Claude Code has both, picked per call) with
   its working directory bound to the repo root. All source edits, test runs,
   and `mvn` invocations went through the CLI's own tool calls; no
@@ -19,7 +29,15 @@ How AI tools were set up and driven through this build.
   per phase. For Phase 5 the plan file was itself broken into six
   sub-phases (5A → 5F), and a copy was dropped at
   [`PHASE5_BREAKDOWN.md`](PHASE5_BREAKDOWN.md) so the sequence lives next to
-  the code and survives a conversation reset.
+  the code and survives a conversation reset. Phase 6 got the same
+  treatment ([`PHASE6_BREAKDOWN.md`](PHASE6_BREAKDOWN.md)).
+- **Workflow per sub-phase:** plan → implement → the AI runs the tests and
+  checks the change on the running compose stack → the AI drafts the commit
+  message → the human reviews the diff and commits → a PR per phase, merged
+  once CI is green. Prompts stayed short
+  and directive ("start phase 5B", "check if anything from the brief is
+  pending", "fix all 7 with tests"); open-ended review prompts ("check for
+  vulnerabilities and null pointers") found the Phase 8 bugs.
 - **Auto mode**, toggled on once a plan was approved. "Bias toward working
   without stopping" — the model can make reasonable judgment calls between
   checkpoints instead of asking three roundtrips per small decision.
@@ -135,16 +153,13 @@ could **propose** changes but a human read the diff before anything landed:
 
 ## Rough hours spent
 
-_Replace these placeholder ranges with your real tally when you file the
-submission; the AI can't see wall-clock time._
-
-- Phase 1 (scaffold, compose, Flyway V1 schema): ~X h
-- Phase 2 (JWT auth, broker tenancy at service layer): ~X h
-- Phase 3 (ingest, versioning, row errors, two TPA layouts): ~X h
-- Phase 4 + 4.1 (spend, alerts, pagination, scale fixes): ~X h
-- Phase 5A–5E (test support, three rule matrices, CI): ~X h
-- Phase 5F (doc catch-up): ~X h
-- Phase 6 (Terraform on GCP, CI terraform job, README): ~X h
-- Phase 7 (brief check, all 16 files, error messages, docs to final size): ~X h
-- Phase 8 (fresh-clone check, review fixes, dependency upgrades): ~X h
-- **Total**: ~X h
+- Phase 1 (scaffold, compose, Flyway V1 schema): ~1 h
+- Phase 2 (JWT auth, broker tenancy at service layer): ~1 h
+- Phase 3 (ingest, versioning, row errors, two TPA layouts): ~3 h
+- Phase 4 + 4.1 (spend, alerts, pagination, scale fixes): ~2 h
+- Phase 5A–5E (test support, three rule matrices, CI): ~2 h
+- Phase 5F (doc catch-up): ~30 Minutes
+- Phase 6 (Terraform on GCP, CI terraform job, README): ~30 Minutes
+- Phase 7 (brief check, all 16 files, error messages, docs to final size): ~1 h
+- Phase 8 (fresh-clone check, review fixes, dependency upgrades): ~1 h
+- **Total**: ~12 h

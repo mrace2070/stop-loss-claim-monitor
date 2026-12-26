@@ -50,8 +50,8 @@ The brief's sample files are in `backend/src/test/resources/fixtures/claims/`.
 4. Pick Group B and upload `GB_2026-04.csv` (the second TPA's layout): 181
    rows loaded.
 5. **Spend** shows each member's spend, deductible, % used and excess for a
-   policy year, closest to their deductible first. **Alerts** lists open
-   alerts, newest first; **Acknowledge** needs a note.
+   policy year, closest to their deductible first. **Alerts** opens on every
+   group's open alerts, newest first; **Acknowledge** needs a note.
 6. To see bad-row reporting, upload `GA_2026-03.csv` and `GA_2026-05.csv`
    (both contain rows the brief planted). **Files** shows each rejected row
    with its row number and reason: "Member B-0004 belongs to group GB, not
@@ -72,6 +72,8 @@ The brief's sample files are in `backend/src/test/resources/fixtures/claims/`.
    ```
 
 ## Architecture
+
+Full diagrams (runtime, upload pipeline, data model, local and GCP deployment): open [`docs/architecture.html`](docs/architecture.html) in any browser. It is self-contained and works offline. The sketch below is the short version.
 
 ```
  Browser (React PWA)
@@ -126,24 +128,25 @@ cd backend
 mvn test
 ```
 
-60 tests, including the three rule matrices the brief asks for:
+67 tests, including the three rule matrices the brief asks for:
 
 | Class | What it proves |
 |---|---|
 | `ingest/BriefDatasetTest` | All 16 brief claim files, byte-for-byte and in file-name order: exact counts per file and exactly the four planted bad rows (unknown member, member from another group, unreadable amount, same version with different values) |
 | `ingest/VersionRuleMatrixTest` | Newer version wins; older ignored; same version + same values is a no-op; same version + different values is an error; a reversed version counts as $0 |
-| `alert/AlertRuleMatrixTest` | Each threshold fires once; one file can cross several; a drop then rise does not re-fire; a laser deductible overrides the group's |
-| `security/AccessControlMatrixTest` | Broker A gets 403 on every Group B endpoint and on analyst-only actions; 200 on its own group; a policy year from another group returns 404 |
+| `alert/AlertRuleMatrixTest` | Each threshold fires once; one file can cross several; a drop then rise does not re-fire; a laser deductible overrides the group's; two uploads at once still fire the threshold they cross together |
+| `security/AccessControlMatrixTest` | Broker A gets 403 on every Group B endpoint and on analyst-only actions; 200 on its own group; a policy year from another group returns 404; only analysts get the all-groups alert list; a token for a deleted user gets 401 |
 | `ingest/IngestRobustnessTest`, `common/ClientErrorStatusTest` | A file with an Excel byte-order mark loads; a huge bad value is reported, not a 500; client mistakes get 400/404/405; brokers can't read actuator metrics |
 
 ## CI
 
-`.github/workflows/ci.yml` runs on every push and pull request, with three
+`.github/workflows/ci.yml` runs on every push and pull request, with four
 parallel jobs:
 
 - **backend:** `mvn verify` against a Postgres 16 service container.
 - **frontend:** `npm ci` and `npm run build` (TypeScript type-check + Vite build).
 - **terraform:** `fmt -check`, `init -backend=false` and `validate` on `infra/`. No cloud credentials.
+- **images:** `docker compose build`, so a broken Dockerfile or nginx template fails CI.
 
 ## Infrastructure
 
