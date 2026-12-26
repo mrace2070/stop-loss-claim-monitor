@@ -67,7 +67,13 @@ public class SpendService {
                 WHERE m.group_id = ? AND py.id = ?
                 GROUP BY m.id, m.external_id, m.first_name, m.last_name,
                          l.specific_deductible_cents, py.specific_deductible_cents
-                ORDER BY spend_cents DESC, m.external_id
+                -- Closest to the deductible first (% used, not $), so a lasered member
+                -- with a high deductible ranks by their own risk. Aliases can't be
+                -- used inside an ORDER BY expression, hence the repeated SUM/COALESCE.
+                -- Both deductible columns are CHECK (> 0), so no divide-by-zero.
+                ORDER BY SUM(CASE WHEN cv.is_void THEN 0 ELSE cv.amount_cents END)::numeric
+                         / COALESCE(l.specific_deductible_cents, py.specific_deductible_cents) DESC,
+                         m.external_id
                 """;
         List<SpendRow> rows = jdbc.query(sql, (rs, i) -> {
             long spend = rs.getLong("spend_cents");

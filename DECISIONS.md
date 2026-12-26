@@ -363,6 +363,28 @@ never applied (CLAUDE.md: infrastructure must *read* correctly, not *run*).
   except login and health. Making the backend private would need the
   frontend to send identity tokens, for no gain at this stage.
 
+### Brief dataset check (Phase 7)
+
+- **All 16 brief claim files are test fixtures, byte-for-byte.** `BriefDatasetTest`
+  loads them in file-name order (the order the brief says they arrive) and
+  pins every file's counts plus exactly four bad rows: unknown member
+  (`GA_2026-02` row 45), member from another group (`GA_2026-03` row 140),
+  unreadable amount (`GA_2026-05` row 18), and same version with different
+  values (`GA_2026-08` row 7, claim 101410; the first value is kept).
+  Ignored rows are TRAILER summaries, one older version arriving late
+  (`GA_2026-06`) and one row repeated in the same file (`GA_2026-07`).
+- **`.gitattributes` keeps `*.csv` byte-for-byte**, as the brief's own repo
+  does. TPA files are outside input, line endings included, and the
+  duplicate-upload check hashes raw bytes, so tests must see the real bytes.
+- **Error reasons name the column and value** ("Unreadable Paid Amount
+  'N/A'") instead of passing on a Java exception message, and a member who
+  exists in another group is reported as such. A row too short to have the
+  column reports "Missing <column>" rather than failing the file.
+- **Spend is ranked by % of deductible, not dollars.** The analyst persona
+  wants members "ranked by how close they are to their deductible"; with
+  lasers, dollars and closeness disagree (A-0007's $60k against a $120k
+  laser is 50%, below a $40k member at 80%).
+
 ## Shortcut list
 
 | Shortcut | Why acceptable now | What could go wrong | Signal to fix | Rough fix cost |

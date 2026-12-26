@@ -81,6 +81,18 @@ How AI tools were set up and driven through this build.
    Removed; it was decorative anyway (`MockMvcBuilders.webAppContextSetup
    + springSecurity` is the whole setup). Lesson: pin-check an API when
    it's imported from a sub-package the model has lower confidence on.
+7. **Tests passed on 4 of the brief's 16 files; the other 12 were never
+   loaded.** The AI copied four sample files into fixtures in Phase 3 and
+   every later test built on those. Two problems hid in the rest: the
+   parsers' catch-all reported a raw Java exception ("Character N is neither
+   a decimal digit number…") for the `N/A` amount in `GA_2026-05`, and a
+   Group B member in a Group A file was called "Unknown member". Git had
+   also changed the fixtures' line endings, so they weren't the brief's bytes
+   any more. Caught in Phase 7, by checking the brief line by line against
+   the repo and loading all 16 files in order. The rules all held (the four
+   planted bad rows were caught); the messages were fixed and
+   `BriefDatasetTest` now loads every file. Lesson: "tests pass" only covers
+   the inputs the tests use; load the whole sample set the brief ships.
 
 ## What was deliberately not handed to AI
 
@@ -121,4 +133,6 @@ submission; the AI can't see wall-clock time._
 - Phase 4 + 4.1 (spend, alerts, pagination, scale fixes): ~X h
 - Phase 5A–5E (test support, three rule matrices, CI): ~X h
 - Phase 5F (doc catch-up): ~X h
+- Phase 6 (Terraform on GCP, CI terraform job, README): ~X h
+- Phase 7 (brief check, all 16 files, error messages, docs to final size): ~X h
 - **Total**: ~X h

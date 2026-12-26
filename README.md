@@ -50,10 +50,12 @@ The brief's sample files are in `backend/src/test/resources/fixtures/claims/`.
 4. Pick Group B and upload `GB_2026-04.csv` (the second TPA's layout): 181
    rows loaded.
 5. **Spend** shows each member's spend, deductible, % used and excess for a
-   policy year. **Alerts** lists open alerts; **Acknowledge** needs a note.
-6. To see bad-row reporting, copy a GA file, change one member id to
-   `A-9999`, and upload it. **Files** shows the rejected row with its row
-   number and reason ("Unknown member A-9999 for group GA").
+   policy year, closest to their deductible first. **Alerts** lists open
+   alerts, newest first; **Acknowledge** needs a note.
+6. To see bad-row reporting, upload `GA_2026-03.csv` and `GA_2026-05.csv`
+   (both contain rows the brief planted). **Files** shows each rejected row
+   with its row number and reason: "Member B-0004 belongs to group GB, not
+   GA" and "Unreadable Paid Amount 'N/A'".
 7. Log in as `broker.a@example.test`. Only Group A is listed, and the
    **Upload** page and **Acknowledge** button are not shown. The API refuses
    Group B directly:
@@ -68,6 +70,36 @@ The brief's sample files are in `backend/src/test/resources/fixtures/claims/`.
      -H "Authorization: Bearer $TOKEN" http://localhost:5173/api/groups/2/alerts
    # 403
    ```
+
+## Architecture
+
+```
+ Browser (React PWA)
+    │  HTTPS, JWT in Authorization header
+    ▼
+ nginx ── serves the built frontend; proxies /api/* to the backend
+    │
+    ▼
+ Spring Boot API
+    ├─ JwtAuthenticationFilter ─ reloads the user and their groups on every request
+    ├─ controllers ─ validation and mapping only
+    ├─ services ─ GroupAccess.assertCanRead(...) first, then business logic
+    │     upload: parse (TPA One / TPA Two, chosen by header)
+    │             → per row: member check, version rules, policy year by service date
+    │             → alerts for thresholds crossed            ── one transaction per file
+    │     spend:  latest version per claim, summed per member and policy year
+    └─ JdbcTemplate / JPA
+    │
+    ▼
+ PostgreSQL 16 ── schema by Flyway; reference data seeded at start-up
+```
+
+- Business rules sit in plain classes with no Spring (`SpendCalculator`,
+  `AlertEvaluator`), so the matrices test them directly.
+- Tenancy is checked in the service layer, not the UI, so a broker calling
+  the API directly gets the same 403.
+- Locally it's three compose containers. In `infra/` it's the same two
+  images on Cloud Run with Cloud SQL behind a private IP.
 
 ## What's covered
 
@@ -94,10 +126,11 @@ cd backend
 mvn test
 ```
 
-40 tests, including the three rule matrices the brief asks for:
+45 tests, including the three rule matrices the brief asks for:
 
 | Class | What it proves |
 |---|---|
+| `ingest/BriefDatasetTest` | All 16 brief claim files, byte-for-byte and in file-name order: exact counts per file and exactly the four planted bad rows (unknown member, member from another group, unreadable amount, same version with different values) |
 | `ingest/VersionRuleMatrixTest` | Newer version wins; older ignored; same version + same values is a no-op; same version + different values is an error; a reversed version counts as $0 |
 | `alert/AlertRuleMatrixTest` | Each threshold fires once; one file can cross several; a drop then rise does not re-fire; a laser deductible overrides the group's |
 | `security/AccessControlMatrixTest` | Broker A gets 403 on every Group B endpoint and on analyst-only actions; 200 on its own group; a policy year from another group returns 404 |

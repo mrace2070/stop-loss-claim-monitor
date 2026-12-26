@@ -2,6 +2,8 @@ package com.stoploss.monitor.ingest.parser;
 
 import java.time.LocalDate;
 
+import org.apache.commons.csv.CSVRecord;
+
 /**
  * One row from a TPA claims CSV, normalized to the fields the ingest
  * pipeline needs. When the row could not be parsed, {@code rowError}
@@ -30,5 +32,13 @@ public record ParsedRow(
 
     public static ParsedRow error(int rowNumber, String rawContent, String reason) {
         return new ParsedRow(rowNumber, rawContent, null, null, null, null, null, null, null, false, reason);
+    }
+
+    /** "Unreadable Paid Amount 'N/A'": names the column and the value, not the Java exception. */
+    public static String unreadable(CSVRecord rec, String field) {
+        // isSet guards short rows: rec.get would throw again here and abort the whole file.
+        return rec.isSet(field)
+                ? "Unreadable " + field + " '" + rec.get(field) + "'"
+                : "Missing " + field;
     }
 }

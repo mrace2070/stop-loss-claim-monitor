@@ -1,0 +1,3 @@
+# Store CSVs byte-for-byte, as the brief does: TPA files are real-world input,
+# line endings included, and the duplicate check hashes the raw bytes.
+*.csv -text
