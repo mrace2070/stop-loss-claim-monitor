@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stop-Loss Claim Monitor: architecture</title>
+<!-- Self-contained on purpose: no fonts, scripts or CDNs, so it opens offline from a clone. -->
+<style>
+:root{--bg:#dff1f7;--ink:#06222e;--panel:#ffffff;--line:#9cc3d1;--soft:#3f5f6b;--hot:#d81b60;--ok:#0b6b5a}
+@media (prefers-color-scheme:dark){:root{--bg:#06222e;--ink:#e6f4f8;--panel:#0c3242;--line:#2b5a6b;--soft:#a9c6d0;--hot:#ff4f93;--ok:#5fd6bd}}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:56px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,48px) max(5vw,16px)}
+.wrap{max-width:1200px;margin:0 auto}
+h1,h2,h3{line-height:1.1;margin:0 0 .5em;font-weight:600}
+h1{font-size:clamp(30px,4.5vw,46px);max-width:24ch}
+h2{font-size:clamp(22px,2.8vw,30px)}
+h3{font-size:18px}
+p{max-width:72ch;margin:.4em 0 1em}
+.lede{font-size:18px;color:var(--soft)}
+nav{position:sticky;top:0;z-index:1;display:flex;gap:20px;overflow-x:auto;white-space:nowrap;padding:12px max(5vw,16px);background:var(--bg);border-bottom:1px solid var(--line)}
+nav a{color:var(--ink);font-weight:600;text-decoration:none;flex:none}
+nav a:hover,nav a:focus-visible{text-decoration:underline}
+.alt{background:var(--panel)}
+figure{margin:0 0 28px;background:var(--bg);padding:16px;border-radius:6px}
+.alt figure{background:var(--bg)}
+.band:not(.alt) figure{background:var(--panel)}
+.scroll{overflow-x:auto}
+figure svg{display:block;min-width:760px;width:100%;height:auto;color:var(--ink)}
+figcaption{font-size:14px;color:var(--soft);margin-top:10px}
+svg text{fill:currentColor;font:12px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+svg .t{font-weight:600;font-size:13px}
+svg .s{fill:var(--soft)}
+svg .box{fill:var(--bg);stroke:currentColor;stroke-width:1.2}
+.band:not(.alt) svg .box{fill:var(--panel)}
+svg .grp{fill:none;stroke:var(--line);stroke-width:1.5}
+svg .tx{fill:none;stroke:var(--hot);stroke-width:1.5;stroke-dasharray:6 4}
+svg .hotT{fill:var(--hot)}
+svg .ar{stroke:currentColor;stroke-width:1.3;fill:none;marker-end:url(#arrow)}
+svg .fk{stroke:var(--soft);stroke-width:1.2;fill:none;marker-end:url(#arrowSoft)}
+.figs{display:flex;flex-wrap:wrap;gap:20px 44px;margin:22px 0 4px}
+.big{font-size:clamp(28px,4vw,40px);font-weight:600;line-height:1}
+.figs span{display:block;font-size:14px;color:var(--soft)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:12px;margin-top:14px}
+.grid div{background:var(--panel);padding:14px 16px;border-radius:6px}
+.alt .grid div{background:var(--bg)}
+.grid b{display:block;font-size:16px;margin-bottom:4px}
+.grid span{font-size:14px;color:var(--soft)}
+code{font:13px ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--soft);font-weight:600}
+</style>
+</head>
+<body>
+<nav aria-label="Sections"><a href="#runtime">Runtime</a><a href="#upload">Upload pipeline</a><a href="#data">Data model</a><a href="#deploy">Deployment</a><a href="#code">Where to look</a></nav>
+
+<header class="band"><div class="wrap">
+<h1>Stop-Loss Claim Monitor: how it fits together</h1>
+<p class="lede">One Spring Boot API behind an nginx-served React app, one PostgreSQL database. Each claim file loads in a single transaction, tenancy is checked in the service layer, and the rules the brief cares about most are database constraints, not only Java code.</p>
+<div class="figs">
+<div><div class="big">3</div><span>containers: frontend, backend, database</span></div>
+<div><div class="big">1</div><span>transaction per uploaded file</span></div>
+<div><div class="big">3</div><span>UNIQUE constraints guarding the core rules</span></div>
+<div><div class="big">60</div><span>backend tests, run in CI on every push</span></div>
+</div>
+</div></header>
+
+<section class="band alt" id="runtime"><div class="wrap">
+<h2>Runtime: every request passes the same three gates</h2>
+<p>The JWT filter identifies the user and reloads their groups from the database on every request, so revoking a broker's access works on their next call. Controllers only validate and map. Services call <code>GroupAccess.assertCanRead</code> before touching any group's data, so a broker calling the API directly gets the same 403 the UI would.</p>
+<figure>
+<div class="scroll">
+<svg viewBox="0 0 1000 580" role="img" aria-label="Runtime architecture. The browser calls nginx, which serves the React app and proxies /api to the Spring Boot API. Inside the API, requests pass the JWT filter, then controllers, then services that run the GroupAccess check before the ingest, spend and alert services. Ingest runs the whole file in one transaction. All three services read and write PostgreSQL 16 over JDBC.">
+<defs>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
+<marker id="arrowSoft" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--soft)"/></marker>
+</defs>
+
+<rect class="box" x="20" y="230" width="150" height="104" rx="6"/>
+<text class="t" x="95" y="256" text-anchor="middle">Browser</text>
+<text x="95" y="278" text-anchor="middle">React 18 PWA</text>
+<text x="95" y="296" text-anchor="middle">TanStack Query</text>
+<text x="95" y="314" text-anchor="middle">JWT in localStorage</text>
+
+<line class="ar" x1="170" y1="282" x2="208" y2="282"/>
+<text x="189" y="356" text-anchor="middle">HTTPS,</text>
+<text x="189" y="372" text-anchor="middle">Bearer JWT</text>
+
+<rect class="box" x="210" y="230" width="140" height="104" rx="6"/>
+<text class="t" x="280" y="256" text-anchor="middle">nginx</text>
+<text x="280" y="278" text-anchor="middle">serves built app</text>
+<text x="280" y="296" text-anchor="middle">proxies /api/* to</text>
+<text x="280" y="314" text-anchor="middle">BACKEND_URL</text>
+
+<rect class="grp" x="380" y="14" width="400" height="556" rx="8"/>
+<text class="t" x="396" y="36">Spring Boot 3.5 API (Java 21)</text>
+
+<polyline class="ar" points="350,282 365,282 365,72 398,72"/>
+<rect class="box" x="400" y="50" width="360" height="44" rx="4"/>
+<text x="580" y="77" text-anchor="middle">JwtAuthenticationFilter: reloads user + groups</text>
+<line class="ar" x1="580" y1="94" x2="580" y2="112"/>
+<rect class="box" x="400" y="114" width="360" height="44" rx="4"/>
+<text x="580" y="141" text-anchor="middle">Controllers: validation; @PreAuthorize ANALYST on writes</text>
+<line class="ar" x1="580" y1="158" x2="580" y2="176"/>
+<rect class="box" x="400" y="178" width="360" height="44" rx="4"/>
+<text x="580" y="205" text-anchor="middle">Services: GroupAccess.assertCanRead first</text>
+
+<line class="ar" x1="456" y1="222" x2="456" y2="248"/>
+<line class="ar" x1="580" y1="222" x2="580" y2="248"/>
+<line class="ar" x1="704" y1="222" x2="704" y2="248"/>
+<rect class="box" x="400" y="250" width="112" height="44" rx="4"/>
+<text x="456" y="270" text-anchor="middle">Ingest</text><text class="s" x="456" y="286" text-anchor="middle">upload a file</text>
+<rect class="box" x="524" y="250" width="112" height="44" rx="4"/>
+<text x="580" y="270" text-anchor="middle">Spend</text><text class="s" x="580" y="286" text-anchor="middle">latest versions</text>
+<rect class="box" x="648" y="250" width="112" height="44" rx="4"/>
+<text x="704" y="270" text-anchor="middle">Alerts</text><text class="s" x="704" y="286" text-anchor="middle">list, acknowledge</text>
+
+<line class="ar" x1="456" y1="294" x2="456" y2="318"/>
+<rect class="tx" x="400" y="320" width="360" height="238" rx="6"/>
+<text class="t hotT" x="416" y="340">One transaction per file</text>
+<rect class="box" x="420" y="350" width="320" height="32" rx="4"/>
+<text x="580" y="371" text-anchor="middle">Prefix check, SHA-256 dedup, header sniff</text>
+<line class="ar" x1="580" y1="382" x2="580" y2="392"/>
+<rect class="box" x="420" y="394" width="320" height="32" rx="4"/>
+<text x="580" y="415" text-anchor="middle">TPA One or TPA Two parser (chosen by header)</text>
+<line class="ar" x1="580" y1="426" x2="580" y2="436"/>
+<rect class="box" x="420" y="438" width="320" height="32" rx="4"/>
+<text x="580" y="459" text-anchor="middle">Per row: member in group? Policy year by service date</text>
+<line class="ar" x1="580" y1="470" x2="580" y2="480"/>
+<rect class="box" x="420" y="482" width="320" height="32" rx="4"/>
+<text x="580" y="503" text-anchor="middle">Version rule: newer inserts, older ignored, clash errors</text>
+<line class="ar" x1="580" y1="514" x2="580" y2="524"/>
+<rect class="box" x="420" y="526" width="320" height="26" rx="4"/>
+<text x="580" y="544" text-anchor="middle">Fire alerts at 50 / 75 / 100% (ON CONFLICT DO NOTHING)</text>
+
+<line class="ar" x1="780" y1="300" x2="818" y2="300"/>
+<text x="799" y="290" text-anchor="middle">JDBC</text>
+<rect class="box" x="820" y="110" width="165" height="360" rx="6"/>
+<text class="t" x="902" y="136" text-anchor="middle">PostgreSQL 16</text>
+<text class="s" x="902" y="156" text-anchor="middle">Flyway V1–V3</text>
+<text x="836" y="188">employer_group</text>
+<text x="836" y="208">policy_year, laser</text>
+<text x="836" y="228">member</text>
+<text x="836" y="248">app_user</text>
+<text x="836" y="268">user_group_access</text>
+<text x="836" y="296">claim_file</text>
+<text class="s" x="848" y="312">UNIQUE content_hash</text>
+<text x="836" y="336">claim → claim_version</text>
+<text class="s" x="848" y="352">UNIQUE claim, version</text>
+<text x="836" y="376">claim_row_error</text>
+<text x="836" y="400">alert</text>
+<text class="s" x="848" y="416">UNIQUE member, year,</text>
+<text class="s" x="848" y="432">threshold</text>
+<text class="s" x="836" y="456">money in BIGINT cents</text>
+</svg>
+</div>
+<figcaption>Runtime path. The same two images run locally under docker compose and on Cloud Run; only environment variables change.</figcaption>
+</figure>
+</div></section>
+
+<section class="band" id="upload"><div class="wrap">
+<h2>Upload pipeline: what happens to each row</h2>
+<p>The file either lands whole or not at all. Rows that can't be used are recorded with their row number and reason and skipped; they don't stop the rest of the file.</p>
+<table>
+<thead><tr><th>Step</th><th>What it does</th><th>Outcome if it fails</th></tr></thead>
+<tbody>
+<tr><td>File name</td><td>The prefix (<code>GA_…</code>) must match the group being uploaded to.</td><td>400, nothing saved</td></tr>
+<tr><td>Content hash</td><td>SHA-256 of the raw bytes. Seen before for this group → return the earlier result.</td><td>Duplicate: no change to any total</td></tr>
+<tr><td>Layout</td><td>A leading byte-order mark is dropped, then the header picks TPA One or TPA Two.</td><td>400 "Unknown file layout"</td></tr>
+<tr><td>Parse</td><td>Each field read by column name; amounts and dates checked.</td><td>Row error naming the column and value</td></tr>
+<tr><td>Summary row</td><td><code>TRAILER</code> totals rows are not claims.</td><td>Counted as ignored</td></tr>
+<tr><td>Member</td><td>Must belong to this group.</td><td>Row error: unknown member, or member of another group</td></tr>
+<tr><td>Policy year</td><td>Chosen by <strong>service date</strong>, not paid date. Outside every year → loaded but counts toward no spend.</td><td>n/a</td></tr>
+<tr><td>Version</td><td>Same version, same values → no-op. Same version, different values → error. Older than loaded → ignored. Newer → inserted. Reversed or voided → $0.</td><td>Row error for a same-version clash</td></tr>
+<tr><td>Alerts</td><td>For each member and policy year the file touched: spend against the deductible (laser first), fire each crossed threshold once.</td><td>Database refuses a second alert per threshold</td></tr>
+</tbody>
+</table>
+</div></section>
+
+<section class="band alt" id="data"><div class="wrap">
+<h2>Data model: the rules that can't be broken live here</h2>
+<p>Every invariant the brief stresses is a <code>UNIQUE</code> constraint, so a bug in the Java code still can't load a file twice, keep two copies of a claim version, or fire one threshold twice.</p>
+<figure>
+<div class="scroll">
+<svg viewBox="0 0 1000 430" role="img" aria-label="Data model. employer_group is the root: policy_year, member, claim_file and claim belong to a group. laser links a member to a policy year. claim_version belongs to a claim, a member, a claim_file and optionally a policy year. claim_row_error belongs to a claim_file. alert belongs to a member and policy year and records who acknowledged it. app_user is linked to groups through user_group_access.">
+<defs>
+<marker id="arrowSoft2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--soft)"/></marker>
+</defs>
+<style>svg .fk2{stroke:var(--soft);stroke-width:1.2;fill:none;marker-end:url(#arrowSoft2)}</style>
+
+<rect class="box" x="20" y="20" width="200" height="90" rx="6"/>
+<text class="t" x="34" y="44">app_user</text>
+<text x="34" y="66">email, role, password hash</text>
+<text class="s" x="34" y="88">UNIQUE email</text>
+
+<rect class="box" x="270" y="20" width="200" height="90" rx="6"/>
+<text class="t" x="284" y="44">employer_group</text>
+<text x="284" y="66">external_id (GA, GB…), name</text>
+<text class="s" x="284" y="88">UNIQUE external_id</text>
+
+<rect class="box" x="520" y="20" width="200" height="90" rx="6"/>
+<text class="t" x="534" y="44">claim_file</text>
+<text x="534" y="66">filename, row counts, uploader</text>
+<text class="s hotT" x="534" y="88">UNIQUE content_hash</text>
+
+<rect class="box" x="770" y="20" width="200" height="90" rx="6"/>
+<text class="t" x="784" y="44">claim</text>
+<text x="784" y="66">the TPA's claim id</text>
+<text class="s" x="784" y="88">UNIQUE group, external_id</text>
+
+<rect class="box" x="20" y="160" width="200" height="90" rx="6"/>
+<text class="t" x="34" y="184">user_group_access</text>
+<text x="34" y="206">which groups a broker sees</text>
+<text class="s" x="34" y="228">analysts need no rows</text>
+
+<rect class="box" x="270" y="160" width="200" height="90" rx="6"/>
+<text class="t" x="284" y="184">policy_year</text>
+<text x="284" y="206">start, end, deductible</text>
+<text class="s" x="284" y="228">UNIQUE group, start_date</text>
+
+<rect class="box" x="520" y="160" width="200" height="90" rx="6"/>
+<text class="t" x="534" y="184">claim_row_error</text>
+<text x="534" y="206">row number, reason, raw row</text>
+<text class="s" x="534" y="228">one per rejected row</text>
+
+<rect class="box" x="770" y="160" width="200" height="90" rx="6"/>
+<text class="t" x="784" y="184">claim_version</text>
+<text x="784" y="206">amount, status, void, dates</text>
+<text class="s hotT" x="784" y="228">UNIQUE claim, version</text>
+
+<rect class="box" x="20" y="300" width="200" height="90" rx="6"/>
+<text class="t" x="34" y="324">alert</text>
+<text x="34" y="346">threshold, status, note, who</text>
+<text class="s hotT" x="34" y="368">UNIQUE member, year, threshold</text>
+
+<rect class="box" x="270" y="300" width="200" height="90" rx="6"/>
+<text class="t" x="284" y="324">member</text>
+<text x="284" y="346">external_id, name, relationship</text>
+<text class="s" x="284" y="368">UNIQUE group, external_id</text>
+
+<rect class="box" x="520" y="300" width="200" height="90" rx="6"/>
+<text class="t" x="534" y="324">laser</text>
+<text x="534" y="346">a member's own deductible</text>
+<text class="s" x="534" y="368">UNIQUE member, policy_year</text>
+
+<line class="fk2" x1="120" y1="160" x2="120" y2="112"/>
+<line class="fk2" x1="220" y1="190" x2="270" y2="100"/>
+<line class="fk2" x1="370" y1="160" x2="370" y2="112"/>
+<polyline class="fk2" points="470,330 492,330 492,66 472,66"/>
+<line class="fk2" x1="520" y1="50" x2="472" y2="50"/>
+<polyline class="fk2" points="870,20 870,8 400,8 400,18"/>
+<line class="fk2" x1="870" y1="160" x2="870" y2="112"/>
+<line class="fk2" x1="790" y1="160" x2="722" y2="108"/>
+<polyline class="fk2" points="870,250 870,410 370,410 370,392"/>
+<line class="fk2" x1="620" y1="160" x2="620" y2="112"/>
+<line class="fk2" x1="520" y1="345" x2="472" y2="345"/>
+<line class="fk2" x1="520" y1="310" x2="472" y2="240"/>
+<line class="fk2" x1="220" y1="345" x2="268" y2="345"/>
+<line class="fk2" x1="220" y1="310" x2="268" y2="240"/>
+<polyline class="fk2" points="20,330 8,330 8,66 18,66"/>
+</svg>
+</div>
+<figcaption>Arrows point from a table to the table it references. Simplified: <code>claim_version</code> also references <code>policy_year</code>, and <code>laser</code> also carries a <code>group_id</code>. Highlighted constraints are the brief's core rules: one file loaded once, one row per claim version, one alert per threshold.</figcaption>
+</figure>
+</div></section>
+
+<section class="band" id="deploy"><div class="wrap">
+<h2>Deployment: the same images locally and on GCP</h2>
+<figure>
+<div class="scroll">
+<svg viewBox="0 0 1000 150" role="img" aria-label="Local run with docker compose: the browser opens the frontend on port 5173, which proxies to the backend on 8080, which uses PostgreSQL on host port 55432.">
+<defs><marker id="arrowL" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+<rect class="grp" x="10" y="10" width="980" height="130" rx="8"/>
+<text class="t" x="26" y="32">Local: docker compose up --build</text>
+<rect class="box" x="40" y="52" width="170" height="68" rx="6"/>
+<text class="t" x="125" y="80" text-anchor="middle">Browser</text><text x="125" y="100" text-anchor="middle">localhost:5173</text>
+<rect class="box" x="290" y="52" width="190" height="68" rx="6"/>
+<text class="t" x="385" y="80" text-anchor="middle">frontend (nginx)</text><text x="385" y="100" text-anchor="middle">port 5173</text>
+<rect class="box" x="560" y="52" width="190" height="68" rx="6"/>
+<text class="t" x="655" y="80" text-anchor="middle">backend (Spring Boot)</text><text x="655" y="100" text-anchor="middle">port 8080, seeds demo data</text>
+<rect class="box" x="790" y="52" width="180" height="68" rx="6"/>
+<text class="t" x="880" y="80" text-anchor="middle">postgres 16</text><text x="880" y="100" text-anchor="middle">host port 55432</text>
+<line style="stroke:currentColor;stroke-width:1.3;marker-end:url(#arrowL)" x1="210" y1="86" x2="288" y2="86"/>
+<line style="stroke:currentColor;stroke-width:1.3;marker-end:url(#arrowL)" x1="480" y1="86" x2="558" y2="86"/>
+<text x="519" y="78" text-anchor="middle">/api</text>
+<line style="stroke:currentColor;stroke-width:1.3;marker-end:url(#arrowL)" x1="750" y1="86" x2="788" y2="86"/>
+</svg>
+</div>
+<figcaption>One command, seeded with the brief's reference data and three logins (password <code>password</code>, local only).</figcaption>
+</figure>
+
+<figure>
+<div class="scroll">
+<svg viewBox="0 0 1000 310" role="img" aria-label="GCP deployment declared in Terraform under infra. GitHub Actions builds and tests the code and validates the Terraform. Images live in Artifact Registry. A public Cloud Run frontend proxies /api to a public Cloud Run backend, which reads its secrets from Secret Manager at start-up and reaches Cloud SQL over a private IP through direct VPC egress.">
+<defs><marker id="arrowD" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+<rect class="box" x="20" y="20" width="220" height="124" rx="6"/>
+<text class="t" x="36" y="44">GitHub Actions CI</text>
+<text x="36" y="68">backend: mvn verify + PG 16</text>
+<text x="36" y="90">frontend: tsc + vite build</text>
+<text x="36" y="112">terraform: fmt + validate</text>
+<text class="s" x="36" y="132">no cloud credentials</text>
+<rect class="box" x="20" y="196" width="220" height="70" rx="6"/>
+<text class="t" x="36" y="220">Artifact Registry</text>
+<text x="36" y="244">backend + frontend images</text>
+
+<rect class="grp" x="280" y="20" width="700" height="276" rx="8"/>
+<text class="t" x="296" y="42">GCP project (infra/, validated in CI, never applied)</text>
+<rect class="box" x="300" y="96" width="180" height="84" rx="6"/>
+<text class="t" x="390" y="122" text-anchor="middle">Cloud Run: frontend</text>
+<text x="390" y="144" text-anchor="middle">nginx, public</text>
+<text class="s" x="390" y="164" text-anchor="middle">own SA, no roles</text>
+<rect class="box" x="540" y="96" width="180" height="84" rx="6"/>
+<text class="t" x="630" y="122" text-anchor="middle">Cloud Run: backend</text>
+<text x="630" y="144" text-anchor="middle">1–10 instances, public</text>
+<text class="s" x="630" y="164" text-anchor="middle">JWT on every API route</text>
+<rect class="box" x="780" y="96" width="180" height="84" rx="6"/>
+<text class="t" x="870" y="122" text-anchor="middle">Cloud SQL PG 16</text>
+<text x="870" y="144" text-anchor="middle">private IP only</text>
+<text class="s" x="870" y="164" text-anchor="middle">regional, backups, PITR</text>
+<rect class="box" x="540" y="222" width="180" height="60" rx="6"/>
+<text class="t" x="630" y="246" text-anchor="middle">Secret Manager</text>
+<text x="630" y="266" text-anchor="middle">DB password, JWT key</text>
+
+<line style="stroke:currentColor;stroke-width:1.3;fill:none;marker-end:url(#arrowD)" x1="240" y1="226" x2="298" y2="166"/>
+<text x="266" y="226">images</text>
+<line style="stroke:currentColor;stroke-width:1.3;marker-end:url(#arrowD)" x1="480" y1="138" x2="538" y2="138"/>
+<text x="509" y="128" text-anchor="middle">/api</text>
+<line style="stroke:currentColor;stroke-width:1.3;marker-end:url(#arrowD)" x1="720" y1="138" x2="778" y2="138"/>
+<text x="749" y="80" text-anchor="middle">VPC egress</text><text x="749" y="94" text-anchor="middle">TLS only</text>
+<line style="stroke:currentColor;stroke-width:1.3;marker-end:url(#arrowD)" x1="630" y1="222" x2="630" y2="182"/>
+<text x="640" y="206">read at start</text>
+</svg>
+</div>
+<figcaption>Same two images as compose, configured only by environment variables. The database has no public IP; seeding is off in the cloud, and the backend refuses to start there without a real JWT key.</figcaption>
+</figure>
+
+<div class="grid">
+<div><b>Why Cloud Run</b><span>One container API plus one static frontend: HTTPS built in, no load balancer or cluster to run, about 280 lines of Terraform.</span></div>
+<div><b>Why a private database</b><span>No internet path to health data, even with a leaked password. Cloud Run reaches it through direct VPC egress.</span></div>
+<div><b>Why both services public</b><span>The API already requires a JWT on every route except login and health. A private backend would need identity tokens from the frontend.</span></div>
+<div><b>What's not built yet</b><span>Deploy pipeline, custom domain, Cloud Armor and CDN. Listed with costs in DECISIONS.md.</span></div>
+</div>
+</div></section>
+
+<section class="band alt" id="code"><div class="wrap">
+<h2>Where to look in the code</h2>
+<table>
+<thead><tr><th>Concern</th><th>Where</th></tr></thead>
+<tbody>
+<tr><td>Login, JWT, per-request user reload</td><td><code>security/JwtService</code>, <code>security/JwtAuthenticationFilter</code>, <code>user/AuthController</code></td></tr>
+<tr><td>Tenancy check</td><td><code>security/GroupAccess</code>, called first in every group-scoped service</td></tr>
+<tr><td>Upload, versions, row errors</td><td><code>ingest/ClaimFileIngestService</code>; parsers in <code>ingest/parser/</code></td></tr>
+<tr><td>Spend and excess</td><td><code>spend/SpendCalculator</code> (plain rules), <code>spend/SpendService</code> (SQL)</td></tr>
+<tr><td>Alerts</td><td><code>alert/AlertEvaluator</code> (plain rules), <code>alert/AlertService</code></td></tr>
+<tr><td>Schema</td><td><code>backend/src/main/resources/db/migration/V1–V3</code></td></tr>
+<tr><td>Errors as problem JSON</td><td><code>common/error/GlobalExceptionHandler</code></td></tr>
+<tr><td>Rule tests</td><td><code>VersionRuleMatrixTest</code>, <code>AlertRuleMatrixTest</code>, <code>AccessControlMatrixTest</code>, <code>BriefDatasetTest</code></td></tr>
+<tr><td>Infrastructure</td><td><code>infra/*.tf</code>; CI in <code>.github/workflows/ci.yml</code></td></tr>
+</tbody>
+</table>
+<p style="margin-top:16px">Java packages are under <code>backend/src/main/java/com/stoploss/monitor/</code>. Design reasons and the shortcut list are in <code>DECISIONS.md</code>.</p>
+</div></section>
+</body>
+</html>
