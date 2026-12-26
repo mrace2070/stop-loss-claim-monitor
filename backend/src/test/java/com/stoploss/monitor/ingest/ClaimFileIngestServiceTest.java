@@ -13,6 +13,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import com.stoploss.monitor.support.ClaimDbCleanup;
+
 /**
  * Phase 3 smoke test: proves the ingest pipeline works end-to-end against the
  * real compose Postgres with the real CSV layouts from the brief.
@@ -33,11 +35,7 @@ class ClaimFileIngestServiceTest {
 
     @BeforeEach
     void cleanClaimTables() {
-        jdbc.update("DELETE FROM alert");
-        jdbc.update("DELETE FROM claim_row_error");
-        jdbc.update("DELETE FROM claim_version");
-        jdbc.update("DELETE FROM claim");
-        jdbc.update("DELETE FROM claim_file");
+        ClaimDbCleanup.wipeClaimTables(jdbc);
         gaGroupId = jdbc.queryForObject("SELECT id FROM employer_group WHERE external_id = 'GA'", Long.class);
         gbGroupId = jdbc.queryForObject("SELECT id FROM employer_group WHERE external_id = 'GB'", Long.class);
     }
@@ -70,33 +68,6 @@ class ClaimFileIngestServiceTest {
         assertThat(versionRowsAfterSecond)
                 .as("re-upload must not add any claim_version rows")
                 .isEqualTo(versionRowsAfterFirst);
-    }
-
-    @Test
-    void firesAlertsWhenMemberCrossesThresholds() throws IOException {
-        // GA deductible is $50,000 (5_000_000 cents). The fixture puts $50,000 on
-        // member A-0001 in GA's 2026 policy year, which crosses 50, 75 and 100 in
-        // one go (rule: "a single file may cross several thresholds; fire one
-        // alert per crossed threshold").
-        byte[] bytes = readFixture("GA_alert_smoke.csv");
-
-        IngestResult result = ingestService.ingest(gaGroupId, "GA_alert_smoke.csv", bytes, 1L);
-
-        assertThat(result.firedAlerts()).hasSize(3);
-        assertThat(result.firedAlerts()).extracting("threshold").containsExactly(50, 75, 100);
-        assertThat(result.firedAlerts()).allMatch(a -> "A-0001".equals(a.memberExternalId()));
-
-        int alertRows = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM alert a JOIN member m ON m.id = a.member_id"
-                        + " WHERE m.external_id = 'A-0001'", Integer.class);
-        assertThat(alertRows).isEqualTo(3);
-
-        // Re-upload: hash short-circuits, no new alerts.
-        IngestResult second = ingestService.ingest(gaGroupId, "GA_alert_smoke.csv", bytes, 1L);
-        assertThat(second.duplicateOfPriorUpload()).isTrue();
-        assertThat(second.firedAlerts()).isEmpty();
-        int alertRowsAfter = jdbc.queryForObject("SELECT COUNT(*) FROM alert", Integer.class);
-        assertThat(alertRowsAfter).isEqualTo(3);
     }
 
     @Test

@@ -1,0 +1,77 @@
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  backend:
+    name: backend (java 21 + postgres 16)
+    runs-on: ubuntu-latest
+
+    # Phase 5E: side-step the local Testcontainers-on-Windows shortcut by
+    # giving the backend tests a real Postgres as a GH service. The job runs
+    # directly on the runner, so the service is reachable at localhost:5432
+    # via the standard port mapping.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: stoploss
+          POSTGRES_PASSWORD: stoploss
+          POSTGRES_DB: stoploss
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U stoploss -d stoploss"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Verify (unit + integration)
+        working-directory: backend
+        env:
+          # Match application.yml's placeholders. The service is on localhost
+          # here, not the compose hostname; port 5432, not the 55432 the host
+          # mapping uses locally to avoid a Windows native Postgres.
+          DATABASE_URL: jdbc:postgresql://localhost:5432/stoploss
+          DATABASE_USERNAME: stoploss
+          DATABASE_PASSWORD: stoploss
+          JWT_SECRET: ci-only-secret-at-least-32-bytes-of-random-material-xx
+          SEED_ON_STARTUP: "true"
+        run: mvn -B -ntp verify
+
+  frontend:
+    name: frontend (vite build)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      # The project's "build" script runs `tsc -b && vite build`, so a type
+      # error fails CI. No separate typecheck step needed.
+      - name: Build
+        working-directory: frontend
+        run: npm run build
