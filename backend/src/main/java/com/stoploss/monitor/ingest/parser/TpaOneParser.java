@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.time.format.ResolverStyle;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -33,7 +34,9 @@ import org.apache.commons.csv.CSVRecord;
  */
 public class TpaOneParser implements ClaimRowParser {
 
-    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("M/d/yyyy");
+    // STRICT reports 02/30/2026 instead of quietly moving it to 02/28; STRICT needs uuuu, not yyyy.
+    private static final DateTimeFormatter DATE =
+            DateTimeFormatter.ofPattern("M/d/uuuu").withResolverStyle(ResolverStyle.STRICT);
     private static final Set<String> REQUIRED_COLUMNS = Set.of(
             "Claim ID", "Adj Seq", "Member ID", "Service Date", "Paid Date", "Paid Amount", "Status");
 
@@ -84,7 +87,11 @@ public class TpaOneParser implements ClaimRowParser {
                     field = "Paid Amount";
                     long amountCents = parseAmountCents(rec.get(field));
                     field = "Status";
-                    String status = rec.get(field);
+                    String status = rec.get(field).trim();
+                    // An unseen status (VOID, DENIED...) is reported as a bad row, never guessed as paid.
+                    if (!"PAID".equalsIgnoreCase(status) && !"REVERSED".equalsIgnoreCase(status)) {
+                        throw new IllegalArgumentException("unknown status");
+                    }
                     boolean isVoid = "REVERSED".equalsIgnoreCase(status);
                     long effectiveAmount = isVoid ? 0L : amountCents;
 

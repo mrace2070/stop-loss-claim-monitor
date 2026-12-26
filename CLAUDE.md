@@ -132,8 +132,8 @@ Java base package: **`com.stoploss.monitor`**.
 ### Testing
 
 - **Unit** tests: pure JUnit, no Spring context. Fast. Cover the version resolver, spend calculator, and parsers.
-- **Integration** tests: `@SpringBootTest` with a real Postgres via Testcontainers (`@ServiceConnection`). No H2.
-  No mocked DB. Reason: version/alert idempotency is only meaningful against the real engine's constraint behaviour.
+- **Integration** tests: `@SpringBootTest` with a real Postgres: the compose one locally, a service container in CI
+  (Testcontainers is parked; see the shortcut list in `DECISIONS.md`). No H2. No mocked DB. Reason: version/alert idempotency is only meaningful against the real engine's constraint behaviour.
 - Fixtures: put the real CSVs from the brief under `src/test/resources/fixtures/claims/` and parse them in tests.
 - Required test coverage (grading):
   - Versioning: newer wins · older ignored · same-version same-values no-op · same-version different-values error ·

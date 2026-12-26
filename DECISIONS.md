@@ -410,6 +410,47 @@ fails without it.
   OSV.dev listed ~100 advisories against the backend's runtime libraries on
   3.3.5 and 33 on 3.5.16. Neither upgrade needed code changes.
 
+### Brief verification fixes (Phase 9)
+
+A review against the brief, running the stack and loading hand-made files the
+brief didn't ship. Each fix has a test that fails without it.
+
+- **Unknown claim status is a bad row, not a payment.** TPA One accepted any
+  status other than `REVERSED` as paid, and TPA Two any other than `V`. A
+  `VOID` row for $60,000 loaded at full value and fired false 50/75/100%
+  alerts. Only `PAID`/`REVERSED` and `P`/`V` are accepted now, case-insensitive;
+  anything else is reported as "Unreadable Status '…'". Guessing would put a
+  wrong number in front of the analyst; rejecting puts the row in front of
+  them instead.
+- **Impossible dates are reported.** `M/d/yyyy` with Java's default SMART
+  resolver turned `02/30/2026` into 28 February. TPA One now parses with
+  `M/d/uuuu` and `ResolverStyle.STRICT`. TPA Two's ISO dates were already strict.
+- **One ingest per group at a time.** `pg_advisory_xact_lock(group_id)` at
+  the start of the ingest transaction, released at commit. Without it two
+  concurrent files each summed spend without the other's uncommitted rows, so
+  a threshold they crossed together never fired (`AlertRuleMatrixTest`
+  reproduces it: 0 alerts without the lock, 1 with it). It also makes two
+  identical concurrent uploads resolve as a duplicate instead of a
+  unique-key 500. Different groups still load in parallel.
+- **Analyst alert queue across all groups.** `GET /api/alerts` (analyst only,
+  checked by `@PreAuthorize` and again in the service) lists every group's
+  alerts, newest first, sharing one query with the per-group list. The
+  Alerts page opens on it for analysts; brokers still pick one of their groups.
+- **Logout clears the query cache**, so the next user on the same tab never
+  sees the previous user's groups or alerts, even for a moment. The 401 path
+  already reloads the page, which empties the cache.
+- **CI builds the Docker images** (`docker compose build`), since item 7 of
+  the brief depends on them.
+- **TPA Two row numbers are file line numbers.** The record number skipped
+  the `#` comment line, so every reported row was one short. It now uses the
+  parser's line number, as `ParsedRow` documents.
+- **A token for a deleted user gets 401**, not a 500 from an uncaught
+  `UsernameNotFoundException` in the JWT filter.
+- **Negative `PAID` amounts load as negative spend.** Kept on purpose: TPAs
+  send adjustments as negative lines, and the version rules already make the
+  newest version the whole value of a claim. Revisit if a TPA's negatives turn
+  out to be reversals with a separate status.
+
 ## Shortcut list
 
 | Shortcut | Why acceptable now | What could go wrong | Signal to fix | Rough fix cost |
@@ -421,7 +462,6 @@ fails without it.
 | Backend tests use the compose Postgres on local Windows, not Testcontainers | Windows + Docker Desktop 4.54 pipe returns a stub to raw HTTP clients (the Testcontainers Java client). CI side-stepped by using a GH Postgres service container on Linux (see "CI (Phase 5)" above), so this shortcut only binds on local Windows now | Test state can carry between runs on local Windows (CI is a fresh service container every run); CLAUDE.md's "Testcontainers only" is violated for the local path | A dev who wants in-process Testcontainers locally, or we move CI to a matrix that includes Windows | 10m (restore `@Testcontainers + @ServiceConnection`; already imported in pom) |
 | JPA entities only for the rows an endpoint lists; writes stay `JdbcTemplate` | Hot-path inserts (claim_version, claim_row_error) are faster and more predictable without JPA dirty-check; entities add value when a row is returned to the UI | Two SQL "styles" in the repo | A future query needs type-safe joins across claim/claim_version | 1–2h to flesh out entities + repos for `Claim`, `ClaimVersion`, `Member`, `PolicyYear` |
 | Ingest parses the whole file into memory and does per-row DB round-trips (~3 queries/row) | Brief's monthly files are ~300 rows / ~20 KB; a 300-row file ingests in under a second | Pathological files (50 k rows, >10 MB) would hold the whole upload in a byte array AND cost ~150 k queries | Any single file routinely >50 k rows or >10 MB, or an "optional extras" benchmark at 200 k rows | 2–3h: stream the `CSVParser`, batch inserts via `JdbcTemplate.batchUpdate`, drop the per-row max-version lookup in favour of a per-file in-memory map keyed by `(claim_id)` |
-| Two concurrent uploads of the same file to the same group are not serialized | File-level hash dedup + `UNIQUE (claim_id, version)` prevent corruption of totals; the second ingest just hits the hash short-circuit or the row-hash no-op path | In a rare race, both could pass the `findByContentHash` lookup before either INSERT lands, then one would get a unique-constraint error at COMMIT and the whole second ingest rolls back — safe but noisy | An "optional extras" item of the brief, or production traffic | 1h: `SELECT ... FOR UPDATE` on `(group_id)` or an advisory lock keyed by content hash |
 | "Summary row" treated as ignored, not errored | TRAILER is routine per-file metadata; reporting it as an error every month would train the user to ignore the error column | Grader may read the brief as "every unusable row must be reported" | Grader feedback | 10m: flip the branch to count-as-error and update the one count |
 | Spend recomputed from `claim_version` on every `/spend` and alert-fire call (no materialised table) | Data volume is modest (hundreds of versions per group-year); the `WITH latest` CTE runs in milliseconds and avoids an invalidation bug surface | At production volumes, a hot dashboard could fan out to many of these per minute | Spend view latency starts showing in logs, or an "optional extras" benchmark | 2h: a materialised view refreshed at the end of each ingest tx, with a trigger in Phase 7 doing the same for out-of-band writes |
 | `Alert` has a JPA entity but writes go through `JdbcTemplate` | Same split as Phase 3 — entity exists because it's a mild convenience, but the hot path (fire) uses `ON CONFLICT DO NOTHING RETURNING id` which JPA cannot express cleanly | Two styles for alert writes | A future endpoint needs typed updates (bulk-ack, bulk re-open) | 30m: switch acknowledge to JPA `save` after `find` |

@@ -13,6 +13,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.stoploss.monitor.ingest.ClaimFileIngestService;
 import com.stoploss.monitor.ingest.IngestResult;
@@ -118,6 +120,42 @@ class AlertRuleMatrixTest {
     }
 
     // ---------- helpers ----------
+
+    @Test
+    void concurrentUploadsStillFireTheThresholdTheyCrossTogether() throws Exception {
+        // Upload A ($15k) runs inside an outer tx that stays open while upload B ($15k) starts.
+        // Without the per-group lock, B sums spend without A's uncommitted rows and neither
+        // reaches 50% of $50k. With it, B waits for A's commit and sees $30k.
+        var tx = new TransactionTemplate(txManager);
+        var aLoaded = new java.util.concurrent.CountDownLatch(1);
+        var releaseA = new java.util.concurrent.CountDownLatch(1);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var a = pool.submit(() -> tx.executeWithoutResult(s -> {
+                ingestService.ingest(gaGroupId, "GA_race_a.csv",
+                        CsvFixture.tpaOne(List.of(row("A-0001", "CL-RACE-A", 1, "15000.00", "PAID"))), 1L);
+                aLoaded.countDown();
+                try {
+                    releaseA.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }));
+            assertThat(aLoaded.await(30, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            var b = pool.submit(() -> ingestService.ingest(gaGroupId, "GA_race_b.csv",
+                    CsvFixture.tpaOne(List.of(row("A-0001", "CL-RACE-B", 1, "15000.00", "PAID"))), 1L));
+            Thread.sleep(500); // give B time to finish if nothing blocks it
+            releaseA.countDown();
+            a.get(30, java.util.concurrent.TimeUnit.SECONDS);
+            b.get(30, java.util.concurrent.TimeUnit.SECONDS);
+        } finally {
+            releaseA.countDown();
+            pool.shutdownNow();
+        }
+        assertThat(alertCountFor("A-0001")).isEqualTo(1);
+    }
+
+    @Autowired PlatformTransactionManager txManager;
 
     private static Row row(String memberId, String claimId, int version, String amount, String status) {
         return new Row(claimId, version, memberId, SERVICE_DATE, SERVICE_DATE, amount, status);

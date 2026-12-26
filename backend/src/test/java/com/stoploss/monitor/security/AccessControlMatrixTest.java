@@ -3,6 +3,7 @@ package com.stoploss.monitor.security;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.nio.charset.StandardCharsets;
@@ -186,6 +187,30 @@ class AccessControlMatrixTest {
         // Analyst passes GroupAccess; SpendService then catches the mismatched
         // policy_year → group and returns 404 to avoid leaking membership.
         probeGet("/api/groups/" + gaGroupId + "/spend?policyYearId=" + gbPolicyYearId, ANALYST, 404);
+    }
+
+    // ---------- cross-group alert queue: analyst only ----------
+
+    @Test void brokerCannotListEveryGroupsAlerts() throws Exception {
+        probeGet("/api/alerts", BROKER_A, 403);
+    }
+
+    @Test void analystListsAlertsAcrossAllGroups() throws Exception {
+        mvc.perform(get("/api/alerts?status=OPEN").header(HttpHeaders.AUTHORIZATION, jwt.bearerFor(ANALYST)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.content[*].id").value(
+                        org.hamcrest.Matchers.containsInAnyOrder((int) gaAlertId, (int) gbAlertId)));
+    }
+
+    @Autowired JwtService jwtService;
+
+    @Test void validTokenForADeletedUserGets401() throws Exception {
+        String token = jwtService.create(new AppUserPrincipal(
+                999_999L, "deleted@example.test", null, com.stoploss.monitor.user.UserRole.ANALYST,
+                java.util.Set.of()));
+        mvc.perform(get("/api/groups").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isUnauthorized());
     }
 
     // ---------- helper ----------

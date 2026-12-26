@@ -17,6 +17,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.stoploss.monitor.security.AppUserPrincipal;
 import com.stoploss.monitor.security.GroupAccess;
+import com.stoploss.monitor.user.UserRole;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -161,25 +162,40 @@ public class AlertService {
     public AlertsPage listForGroup(long groupId, AlertStatus statusFilter,
                                    int page, int size, AppUserPrincipal principal) {
         groupAccess.assertCanRead(principal, groupId);
+        return list(groupId, statusFilter, page, size);
+    }
 
+    /** Every group's alerts, newest first: the analyst's cross-group queue. Brokers get 403. */
+    public AlertsPage listAllGroups(AlertStatus statusFilter, int page, int size, AppUserPrincipal principal) {
+        if (principal.role() != UserRole.ANALYST) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Analysts only");
+        }
+        return list(null, statusFilter, page, size);
+    }
+
+    /** groupId null = all groups; callers have already checked access. */
+    private AlertsPage list(Long groupId, AlertStatus statusFilter, int page, int size) {
         int safeSize = Math.min(Math.max(size, 1), 100);
         int safePage = Math.max(page, 0);
         int offset = safePage * safeSize;
 
         List<Object> countArgs = new ArrayList<>();
-        countArgs.add(groupId);
-        StringBuilder countSql = new StringBuilder(
-                "SELECT COUNT(*) FROM alert a JOIN member m ON m.id = a.member_id WHERE m.group_id = ?");
+        StringBuilder where = new StringBuilder(" WHERE TRUE");
+        if (groupId != null) {
+            where.append(" AND m.group_id = ?");
+            countArgs.add(groupId);
+        }
         if (statusFilter != null) {
-            countSql.append(" AND a.status = ?");
+            where.append(" AND a.status = ?");
             countArgs.add(statusFilter.name());
         }
-        Long total = jdbc.queryForObject(countSql.toString(), Long.class, countArgs.toArray());
+        Long total = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM alert a JOIN member m ON m.id = a.member_id" + where,
+                Long.class, countArgs.toArray());
         long totalElements = total == null ? 0L : total;
 
         String listSql = ALERT_SELECT
-                + " WHERE m.group_id = ?"
-                + (statusFilter == null ? "" : " AND a.status = ?")
+                + where
                 + " ORDER BY a.fired_at DESC, a.id DESC"
                 + " LIMIT ? OFFSET ?";
         List<Object> listArgs = new ArrayList<>(countArgs);

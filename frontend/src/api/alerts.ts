@@ -29,15 +29,17 @@ export interface AlertsPage {
   totalPages: number;
 }
 
+/** groupId 'all' is the analyst-only queue across every group. */
 export async function listAlerts(
-  groupId: number,
+  groupId: number | 'all',
   status?: AlertStatus,
   page = 0,
   size = 25,
 ): Promise<AlertsPage> {
   const params: Record<string, string | number> = { page, size };
   if (status) params.status = status;
-  const { data } = await api.get<AlertsPage>(`/groups/${groupId}/alerts`, { params });
+  const path = groupId === 'all' ? '/alerts' : `/groups/${groupId}/alerts`;
+  const { data } = await api.get<AlertsPage>(path, { params });
   return data;
 }
 

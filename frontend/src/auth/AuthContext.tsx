@@ -1,5 +1,6 @@
 import { createContext, useContext, useState } from 'react';
 import type { ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 
 export type Role = 'ANALYST' | 'BROKER';
 
@@ -20,6 +21,7 @@ const AuthContext = createContext<AuthContextShape | null>(null);
 export const AUTH_STORAGE_KEY = 'stoploss.auth';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
   const [user, setUser] = useState<User | null>(() => {
     const raw = localStorage.getItem(AUTH_STORAGE_KEY);
     if (!raw) return null;
@@ -37,6 +39,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = () => {
     localStorage.removeItem(AUTH_STORAGE_KEY);
+    // Drop the last user's server data, so the next login on this tab never sees it, even briefly.
+    queryClient.clear();
     setUser(null);
   };
 
